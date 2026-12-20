@@ -35,10 +35,11 @@ input{font:inherit;font-size:20px}
 #board .dot{width:1em;height:1em;border-radius:50%;flex:none}
 #board .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #board .sc{font-variant-numeric:tabular-nums}
-#mini{display:flex;align-items:center;gap:1vw;color:var(--dim);font-size:clamp(12px,.95vw,18px)}
-#miniqr{background:#fff;padding:.4vw;border-radius:.4vw;flex:none}
-#miniqr img,#miniqr canvas{display:block;width:clamp(60px,6vw,120px)!important;height:auto!important}
-#minicode b{display:block;color:var(--ink);font-size:1.8em;letter-spacing:.1em}
+#mini{display:flex;flex-direction:column;align-items:center;gap:.6vw;color:var(--dim);font-size:clamp(13px,1.1vw,22px);text-align:center}
+#miniqr{background:#fff;padding:.6vw;border-radius:.6vw;width:100%;transition:width .3s}
+#side.many #miniqr{width:62%}
+#miniqr img,#miniqr canvas{display:block;width:100%!important;height:auto!important}
+#minicode b{color:var(--ink);font-size:1.5em;letter-spacing:.1em;margin-left:.3em}
 
 #lobby{position:fixed;inset:0;background:radial-gradient(circle at 20% 30%,#2a1d00 0,transparent 45%),radial-gradient(circle at 85% 80%,#001f2a 0,transparent 45%),var(--bg);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:4vw;padding:5vw 6vw;align-items:center}
 #lobby .big{font-size:clamp(48px,9vw,180px);font-weight:900;line-height:.9;color:var(--acc);letter-spacing:-.02em}
@@ -57,8 +58,8 @@ input{font:inherit;font-size:20px}
 #plist .empty{color:var(--dim);font-weight:500;font-size:clamp(16px,1.5vw,28px);grid-column:1/-1}
 .hint{margin-top:2.4vw;color:var(--dim);font-size:clamp(14px,1.4vw,26px);line-height:1.5}
 .hint b{color:var(--acc)}
-#netstat{position:fixed;left:1vw;bottom:1vw;font-size:13px;color:var(--dim)}
-#sndstat{position:fixed;right:1vw;bottom:1vw;font-size:clamp(12px,1vw,18px);color:var(--dim);z-index:5}
+#netstat{position:fixed;left:1vw;bottom:calc(1vw + 1.8em);font-size:13px;color:var(--dim)}
+#sndstat{position:fixed;left:1vw;bottom:.4vw;font-size:clamp(12px,1vw,18px);color:var(--dim);z-index:5}
 #sndstat.warn{color:var(--acc);font-weight:700}
 body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 @keyframes pop{from{transform:scale(.6);opacity:0}}
@@ -284,7 +285,7 @@ function host(){
       $('qr').innerHTML='';$('miniqr').innerHTML='';
       if(typeof QRCode!=='undefined'){
         new QRCode($('qr'),{text:url,width:340,height:340,correctLevel:QRCode.CorrectLevel.M});
-        new QRCode($('miniqr'),{text:url,width:160,height:160,correctLevel:QRCode.CorrectLevel.L});
+        new QRCode($('miniqr'),{text:url,width:400,height:400,correctLevel:QRCode.CorrectLevel.L});
       }
     });
     peer.on('connection',conn=>{
@@ -347,6 +348,7 @@ function host(){
   }
   function renderBoard(){
     const ol=$('board');ol.innerHTML='';
+    $('side').classList.toggle('many',players.filter(p=>p.inRound||p.connected).length>7);
     players.filter(p=>p.inRound||p.connected).sort((a,b)=>b.score-a.score).forEach(p=>{
       const e=li(p,(phase==='play'||phase==='round'||phase==='count')&&p.inRound&&!p.alive?'dead':'');
       if(!p.connected){e.querySelector('.nm').textContent=p.name+' (borta)'}
