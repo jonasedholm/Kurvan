@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#0b0b12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kurvan">
 <title>Kurvan</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
@@ -38,6 +42,8 @@ input{font:inherit;font-size:20px}
 #board .dot{width:1em;height:1em;border-radius:50%;flex:none}
 #board .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #board .sc{font-variant-numeric:tabular-nums}
+.pg{flex:none;font-size:.5em;font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums;min-width:3.6em;text-align:right}
+.pg.bad{color:#ff5a5a;font-weight:700}
 #mini{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:.6vw;color:var(--dim);font-size:clamp(13px,1.1vw,22px);text-align:center}
 #miniqr{background:#fff;padding:.6vw;border-radius:.6vw;width:100%;max-width:100%}
 #plist .rd{margin-left:auto;flex:none;font-size:.6em;font-weight:900;color:#111;background:#3ee65a;border-radius:99px;padding:.15em .6em}
@@ -510,7 +516,7 @@ function host(){
     code=makeCode();
     peer=new Peer(PFX+code.toLowerCase());
     peer.on('open',()=>{
-      $('netstat').textContent='Online';
+      $('netstat').textContent='Online';peerUp=true;
       const url=location.origin+location.pathname+'?join='+code;
       $('code').textContent=code;$('mcode').textContent=code;$('url').textContent=url.replace(/^https?:\/\//,'');
       $('qr').innerHTML='';$('miniqr').innerHTML='';
@@ -525,7 +531,7 @@ function host(){
       conn.on('close',()=>onClose(conn));
       conn.on('error',()=>onClose(conn));
     });
-    peer.on('disconnected',()=>{$('netstat').textContent='Återansluter…';setTimeout(()=>{try{peer.reconnect()}catch(e){}},1000)});
+    peer.on('disconnected',()=>{peerUp=false;$('netstat').textContent='Återansluter…';setTimeout(()=>{try{peer.reconnect()}catch(e){}},1000)});
     peer.on('error',e=>{
       if(e.type==='unavailable-id'){peer.destroy();startPeer();return}
       if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){$('netstat').textContent='Nätverksfel ('+e.type+'), försöker igen…';setTimeout(()=>{try{peer.reconnect()}catch(_){}},2000)}
@@ -538,7 +544,9 @@ function host(){
       const ch=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0});
       ch.onmessage=e=>{
         const p=conn.p;if(!p||typeof e.data!=='string')return;
-        const a=e.data.split(','),seq=+a[1],d=+a[2];
+        const a=e.data.split(',');
+        if(a[0]==='q'){const rtt=performance.now()-(+a[1]);if(rtt>=0&&rtt<5000){(p.rtt=p.rtt||[]).push([performance.now(),rtt]);if(p.rtt.length>40)p.rtt.shift()}return}
+        const seq=+a[1],d=+a[2];
         if(a[0]!=='i'||!(seq>(p.seq||0)))return;
         p.seq=seq;p.dir=d<0?-1:d>0?1:0;
       };
@@ -590,18 +598,39 @@ function host(){
     const ps=players.filter(p=>p.connected);
     $('pc').textContent=ps.length?'('+ps.length+')':'';
     if(!ps.length){const e=document.createElement('li');e.className='empty';e.textContent='Inga spelare än. Scanna koden!';ul.append(e)}
-    ps.forEach(p=>{const e=li(p),k=document.createElement('span');if(p.local){k.className='nr';k.textContent=p.local[2]}else if(p.ready){k.className='rd';k.textContent='Klar'}else{k.className='nr';k.textContent='väntar'}e.append(k);ul.append(e)});
+    ps.forEach(p=>{const e=li(p),k=document.createElement('span');if(p.local){k.className='nr';k.textContent=p.local[2]}else if(p.ready){k.className='rd';k.textContent='Klar'}else{k.className='nr';k.textContent='väntar'}const g=document.createElement('span');g.className='pg';g.dataset.pid=p.pid;e.append(g,k);ul.append(e)});
+    showPing();
   }
   function renderBoard(){
     const ol=$('board');ol.innerHTML='';
     players.filter(p=>p.inRound||p.connected).sort((a,b)=>b.score-a.score).forEach(p=>{
       const e=li(p,(phase==='play'||phase==='round'||phase==='count')&&p.inRound&&!p.alive?'dead':'');
       if(!p.connected){e.querySelector('.nm').textContent=p.name+' (borta)'}
-      const s=document.createElement('span');s.className='sc';s.textContent=p.score;e.append(s);ol.append(e);
+      const g=document.createElement('span');g.className='pg';g.dataset.pid=p.pid;
+      const s=document.createElement('span');s.className='sc';s.textContent=p.score;e.append(g,s);ol.append(e);
     });
     $('goal').textContent='Först till '+target+' (leda med 2)';
-    fitQR();
+    const n=ol.children.length;if(n!==fitN){fitN=n;fitQR()}
+    showPing();
   }
+  let fitN=-1;
+  // Fördröjning per spelare: tid för ett meddelande fram och tillbaka till mobilen (median senaste 5 s, röd om det spikat över 120 ms)
+  function pingOf(p){
+    const now=performance.now(),r=(p.rtt||[]).filter(x=>now-x[0]<5000).map(x=>x[1]).sort((a,b)=>a-b);
+    if(!r.length)return null;return{med:Math.round(r[r.length>>1]/2),max:Math.round(r[r.length-1]/2)};
+  }
+  function showPing(){
+    for(const el of document.querySelectorAll('.pg')){
+      const p=players.find(q=>q.pid===+el.dataset.pid);if(!p||p.local){el.textContent='';continue}
+      const v=pingOf(p);el.textContent=v?v.med+' ms':'';el.classList.toggle('bad',!!v&&v.max>60);
+      el.title=v?'median '+v.med+' ms, max '+v.max+' ms':'';
+    }
+  }
+  setInterval(()=>{
+    const t=performance.now().toFixed(1);
+    for(const p of players){const c=p.conn&&p.conn.fast;if(c&&c.readyState==='open')try{c.send('p,'+t)}catch(e){}}
+    showPing();
+  },500);
   // QR-koden är så stor som möjligt och krymper bara om spelarlistan inte får plats
   function fitQR(){
     const q=$('miniqr'),sd=$('side'),cs=getComputedStyle(sd);
@@ -755,13 +784,22 @@ function host(){
       const sz=Math.ceil((hr*2+4)*S);dirty.push([Math.floor((p.x-hr-2)*S),Math.floor((p.y-hr-2)*S),sz]);
     }
   }
-  let last=performance.now(),acc=0;
+  let last=performance.now(),acc=0,hitches=[],peerUp=false;
   function frame(now){
-    acc+=Math.min(120,now-last);last=now;
+    const dt=now-last;
+    if(dt>50&&(phase==='play'||phase==='count'))hitches.push([now,dt]);
+    acc+=Math.min(120,dt);last=now;
     while(acc>=1000/60){update();acc-=1000/60}
     draw();requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  // Visar om projektorn själv hackar (bildrutor över 50 ms senaste minuten)
+  setInterval(()=>{
+    const now=performance.now();hitches=hitches.filter(h=>now-h[0]<60000);
+    const el=$('netstat');if(!peerUp)return;
+    if(!hitches.length)el.textContent='Online · projektorn: jämn bild';
+    else el.textContent='Online · projektorn hackade '+hitches.length+' ggr senaste minuten (längst '+Math.round(Math.max(...hitches.map(h=>h[1])))+' ms)';
+  },1000);
 
   /* ----- tangentbord: fjärrkontroll + testspelare ----- */
   // OK på fjärrkontrollen kan komma som Enter-tangent eller som musklick (TV-webbläsare med pekare)
@@ -820,7 +858,9 @@ function pad(){
     name=$('nin').value.trim().slice(0,12);
     if(code.length!==4){$('jerr').textContent='Skriv den fyrsiffriga koden från projektorn.';return}
     ls.set('kurvan-name',name);
-    try{const el=document.documentElement;el.requestFullscreen&&el.requestFullscreen({navigationUI:'hide'}).catch(()=>{})}catch(e){}
+    // Helskärm bara på Android: Safari på iPhone/iPad visar annars en blockerande fråga om helskärmsläget
+    const apple=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||/^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+    if(!apple)try{const el=document.documentElement;el.requestFullscreen&&el.requestFullscreen({navigationUI:'hide'}).catch(()=>{})}catch(e){}
     wake();
     $('jerr').textContent='Ansluter…';
     connect();
@@ -838,7 +878,8 @@ function pad(){
       conn=peer.connect(PFX+code.toLowerCase(),{reliable:true});
       const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är projektorns sida öppen?')},12000);
       conn.on('open',()=>{clearTimeout(to);conn.send({t:'join',name,token});
-        try{const pc=conn.peerConnection;if(pc)fast=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0})}catch(e){fast=null}
+        try{const pc=conn.peerConnection;if(pc){fast=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0});
+          const f=fast;f.onmessage=e=>{if(typeof e.data==='string'&&e.data[0]==='p')try{f.send('q'+e.data.slice(1))}catch(_){}}}}catch(e){fast=null}
       });
       conn.on('data',onData);
       conn.on('close',()=>fail('Tappade kontakten med spelet.'));
@@ -895,9 +936,9 @@ function pad(){
     pushDir(d);
   }
   let fast=null,seq=0;
-  function pushDir(d){
+  function pushDir(d,once){
     try{
-      if(fast&&fast.readyState==='open'){fast.send('i,'+(++seq)+','+d);fast.send('i,'+(++seq)+','+d)} // dubbelt för säkerhets skull
+      if(fast&&fast.readyState==='open'){fast.send('i,'+(++seq)+','+d);if(!once)fast.send('i,'+(++seq)+','+d)} // vid ändring: dubbelt för säkerhets skull
       else if(conn&&conn.open)conn.send({t:'in',d});
     }catch(e){}
   }
@@ -906,7 +947,9 @@ function pad(){
     const up=e=>{held[side].delete(e.pointerId);sendDir()};
     el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('lostpointercapture',up);
   });
-  setInterval(()=>{if(lastDir!==null)pushDir(lastDir)},150);
+  // Skicka knappläget 20 ggr/s under spel. Det håller också mobilens wifi vaket, så att paketen inte samlas ihop av strömsparläget
+  setInterval(()=>{if(lastDir!==null&&(state.ph==='play'||state.ph==='count'))pushDir(lastDir,true)},50);
+  setInterval(()=>{if(lastDir!==null&&!(state.ph==='play'||state.ph==='count'))pushDir(lastDir,true)},300);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){held.L.clear();held.R.clear();sendDir()}});
 }
 
