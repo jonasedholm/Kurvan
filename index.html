@@ -58,6 +58,9 @@ input{font:inherit;font-size:20px}
 .hint{margin-top:2.4vw;color:var(--dim);font-size:clamp(14px,1.4vw,26px);line-height:1.5}
 .hint b{color:var(--acc)}
 #netstat{position:fixed;left:1vw;bottom:1vw;font-size:13px;color:var(--dim)}
+#sndstat{position:fixed;right:1vw;bottom:1vw;font-size:clamp(12px,1vw,18px);color:var(--dim);z-index:5}
+#sndstat.warn{color:var(--acc);font-weight:700}
+body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 @keyframes pop{from{transform:scale(.6);opacity:0}}
 </style>
 <div id="host" class="hide">
@@ -84,6 +87,7 @@ input{font:inherit;font-size:20px}
     </div>
   </div>
   <div id="netstat">Ansluter…</div>
+  <div id="sndstat"></div>
 </div>
 
 <!-- ============ MOBIL / KONTROLL ============ -->
@@ -150,6 +154,100 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 document.addEventListener('contextmenu',e=>e.preventDefault());
 
 const COLORS=[['Röd','#ff3b3b'],['Gul','#ffd400'],['Grön','#3ee65a'],['Cyan','#22d6ff'],['Rosa','#ff4fd8'],['Orange','#ff8c1a'],['Vit','#f4f4f4'],['Blå','#5f7bff'],['Lila','#b27cff'],['Lime','#c6ff3a'],['Turkos','#19e0b0'],['Persika','#ffab8a']];
+
+/* =================================================================
+   LJUD (syntas i webbläsaren – inga ljudfiler)
+   ================================================================= */
+const Snd=(()=>{
+  let ac=null,master,music,sfx,verb,noiseBuf,skidG,skidF,timer=null,step=0,nextT=0;
+  let on=ls.get('kurvan-sound')!=='off';
+  const BPM=114,S16=60/BPM/4;
+  const mf=m=>440*Math.pow(2,(m-69)/12);
+  // Am7 – D7 – Fmaj7 – E7
+  const PROG=[[45,[57,60,64,67]],[38,[57,60,62,66]],[41,[57,60,64,65]],[40,[56,59,62,64]]];
+  const BASS=[[0,0],[3,12],[6,0],[7,0],[10,12],[11,7],[14,10]];
+  const MEL=[76,null,74,72,null,72,74,null,76,null,79,null,76,74,null,72];
+  function init(){
+    if(ac)return;
+    const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+    ac=new AC();
+    const comp=ac.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=4;comp.connect(ac.destination);
+    master=ac.createGain();master.gain.value=on?1:0;master.connect(comp);
+    music=ac.createGain();music.gain.value=.5;music.connect(master);
+    sfx=ac.createGain();sfx.gain.value=.9;sfx.connect(master);
+    const n=ac.sampleRate*2;noiseBuf=ac.createBuffer(1,n,ac.sampleRate);
+    const d=noiseBuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;
+    verb=ac.createConvolver();
+    const len=ac.sampleRate*1.3|0,ir=ac.createBuffer(2,len,ac.sampleRate);
+    for(let c=0;c<2;c++){const x=ir.getChannelData(c);for(let i=0;i<len;i++)x[i]=(Math.random()*2-1)*Math.pow(1-i/len,3)}
+    verb.buffer=ir;const vg=ac.createGain();vg.gain.value=.3;verb.connect(vg);vg.connect(music);
+    const ns=ac.createBufferSource();ns.buffer=noiseBuf;ns.loop=true;
+    skidF=ac.createBiquadFilter();skidF.type='bandpass';skidF.frequency.value=2100;skidF.Q.value=7;
+    skidG=ac.createGain();skidG.gain.value=0;
+    ns.connect(skidF);skidF.connect(skidG);skidG.connect(sfx);ns.start();
+  }
+  function env(g,t,peak,dec,att){g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(peak,t+(att||.004));g.gain.exponentialRampToValueAtTime(.0001,t+dec)}
+  function osc(type,f,t,dur,dest){const o=ac.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);o.connect(dest);o.start(t);o.stop(t+dur+.05);return o}
+  function noise(t,dur,dest){const s=ac.createBufferSource();s.buffer=noiseBuf;s.connect(dest);s.start(t,Math.random()*1.5);s.stop(t+dur+.05);return s}
+  function gain(dest){const g=ac.createGain();g.connect(dest);return g}
+  function filt(type,f,q,dest){const b=ac.createBiquadFilter();b.type=type;b.frequency.value=f;if(q)b.Q.value=q;b.connect(dest);return b}
+
+  function kick(t){const g=gain(music);env(g,t,.9,.32);const o=osc('sine',150,t,.35,g);o.frequency.exponentialRampToValueAtTime(42,t+.13)}
+  function snare(t,v=1){
+    const g=gain(music);g.connect(verb);env(g,t,.42*v,.2);noise(t,.22,filt('highpass',1300,0,g));
+    const g2=gain(music);env(g2,t,.25*v,.09);osc('triangle',195,t,.1,g2);
+  }
+  function hat(t,dur,v){const g=gain(music);env(g,t,v,dur,.002);noise(t,dur,filt('highpass',7500,0,g))}
+  function bass(f,t){
+    const g=gain(music);env(g,t,.42,.24);
+    const lp=filt('lowpass',1800,9,g);lp.frequency.setValueAtTime(1800,t);lp.frequency.exponentialRampToValueAtTime(260,t+.18);
+    osc('sawtooth',f,t,.26,lp);osc('square',f/2,t,.26,lp);
+  }
+  function stab(notes,t){
+    const g=gain(music);g.connect(verb);env(g,t,.055,.2);
+    const lp=filt('lowpass',2600,2,g);
+    notes.forEach(m=>{osc('sawtooth',mf(m)*1.004,t,.22,lp);osc('sawtooth',mf(m)*.996,t,.22,lp)});
+  }
+  function lead(f,t,dur,v){const g=gain(music);g.connect(verb);env(g,t,v||.05,dur||.14);osc('square',f,t,(dur||.14),filt('lowpass',3200,0,g))}
+
+  function playStep(s,t){
+    const st=s%16,bar=(s>>4)%4,sec=(s>>6)%2;
+    const [root,ch]=PROG[bar];
+    if(st===0||st===8||(sec&&st===10))kick(t);
+    if(st===4||st===12)snare(t);
+    if(bar===3&&st>=13&&sec)snare(t,.5);
+    if(st%2===0)hat(t,.045,st%4===2?.16:.09);
+    if(st===14)hat(t,.22,.12);
+    for(const [bs,iv] of BASS)if(bs===st)bass(mf(root+iv),t);
+    if(st===2||st===7||st===10)stab(ch,t);
+    if(sec){if(st%2===1)lead(mf(ch[(st>>1)%4]+12),t,.1,.035)}
+    else if(bar%2===1&&MEL[st]!=null)lead(mf(MEL[st]-(bar===3?2:0)),t,.22,.045);
+  }
+  function sched(){
+    if(!ac||ac.state!=='running')return;
+    if(nextT<ac.currentTime)nextT=ac.currentTime+.05;
+    while(nextT<ac.currentTime+.15){playStep(step,nextT);nextT+=S16*(step%2?.92:1.08);step++}
+  }
+  function startMusic(){if(timer)return;nextT=ac.currentTime+.1;step=0;timer=setInterval(sched,25)}
+
+  return{
+    unlock(){init();if(!ac)return;if(ac.state!=='running')ac.resume().catch(()=>{});startMusic()},
+    running(){return!!ac&&ac.state==='running'},
+    isOn(){return on},
+    toggle(){on=!on;ls.set('kurvan-sound',on?'on':'off');if(master)master.gain.setTargetAtTime(on?1:0,ac.currentTime,.05)},
+    music(v){if(music)music.gain.setTargetAtTime(v,ac.currentTime,.3)},
+    crash(pan){
+      if(!this.running())return;const t=ac.currentTime;
+      const p=ac.createStereoPanner?ac.createStereoPanner():null;const out=p||sfx;if(p){p.pan.value=Math.max(-1,Math.min(1,pan||0));p.connect(sfx)}
+      const g=gain(out);env(g,t,.9,.65);const lp=filt('lowpass',4500,1,g);lp.frequency.exponentialRampToValueAtTime(140,t+.55);noise(t,.7,lp);
+      const g2=gain(out);env(g2,t,.8,.35);const o=osc('sine',120,t,.4,g2);o.frequency.exponentialRampToValueAtTime(34,t+.3);
+      const g3=gain(out);env(g3,t,.12,.25);const o3=osc('square',520,t,.28,g3);o3.frequency.exponentialRampToValueAtTime(90,t+.25);
+    },
+    beep(f,dur){if(!this.running())return;const t=ac.currentTime,g=gain(sfx);env(g,t,.16,dur||.12);osc('square',f,t,dur||.12,filt('lowpass',4000,0,g))},
+    jingle(notes,gap){if(!this.running())return;const t0=ac.currentTime;notes.forEach((m,i)=>{const t=t0+i*(gap||.11),g=gain(sfx);g.connect(verb);env(g,t,.13,.3);osc('square',mf(m),t,.32,filt('lowpass',3500,0,g));osc('sawtooth',mf(m)*1.005,t,.32,filt('lowpass',2500,0,g))})},
+    skid(level){if(!skidG)return;const t=ac.currentTime;skidG.gain.setTargetAtTime(level,t,level>0?.04:.08);skidF.frequency.setTargetAtTime(1800+Math.random()*700,t,.06)}
+  };
+})();
 
 /* =================================================================
    VÄRD (projektorn)
@@ -291,7 +389,7 @@ function host(){
       p.inRound=true;p.alive=true;p.gapLeft=0;p.gapT=rand(80,220)|0;if(!p.local)p.dir=p.dir||0;
     });
     target=Math.max(10,(ps.length-1)*10);
-    phase='count';countT=150;
+    phase='count';countT=150;Snd.beep(660);
     banner('Gör er redo!','var(--acc)');
     renderBoard();syncAll();
   }
@@ -336,7 +434,7 @@ function host(){
       dead.forEach(p=>{p.alive=false});
       const survivors=live.filter(p=>p.alive);
       dead.forEach(()=>survivors.forEach(s=>s.score++));
-      dead.forEach(p=>send(p,{t:'die'}));
+      dead.forEach(p=>{send(p,{t:'die'});Snd.crash(p.x/W*2-1)});
       renderBoard();syncAll();
       const n=players.filter(p=>p.inRound).length;
       if((n>1&&survivors.length<=1)||survivors.length===0)endRound(survivors[0]);
@@ -348,17 +446,21 @@ function host(){
     if(top&&top.score>=target&&(!second||top.score-second.score>=2)){
       phase='over';lastWin=top.name;
       banner(top.name+' vann matchen!',top.color,'Tryck Starta på en mobil för en ny match');
+      setTimeout(()=>Snd.jingle([72,76,79,84,79,84,88,91],.13),500);
     }else{
       phase='round';waitT=190;lastWin=w?w.name:null;
+      setTimeout(()=>Snd.jingle(w?[72,76,79,84]:[67,63,60]),400);
       if(w)banner(w.name+' tog rundan',w.color);else banner('Ingen överlevde!');
     }
     renderBoard();syncAll();
   }
   function update(){
     for(const p of players)if(p.local){const l=keys.has(p.local[0]),r=keys.has(p.local[1]);p.dir=(l?-1:0)+(r?1:0)}
-    if(phase==='count'){if(--countT<=0){phase='play';banner('');syncAll()}}
+    if(phase==='count'){--countT;if(countT%50===0)Snd.beep(countT?660:1320,countT?.12:.3);if(countT<=0){phase='play';banner('');syncAll()}}
     else if(phase==='play')step();
     else if(phase==='round'){if(--waitT<=0)startRound()}
+    const turning=phase==='play'?players.filter(p=>p.inRound&&p.alive&&p.dir!==0).length:0;
+    Snd.skid(Math.min(.2,turning*.065));
   }
   function draw(){
     const s=cv.width/W;
@@ -390,8 +492,17 @@ function host(){
   requestAnimationFrame(frame);
 
   /* ----- tangentbord: fjärrkontroll + testspelare ----- */
+  addEventListener('pointerdown',()=>Snd.unlock());
+  function sndStat(){
+    const el=$('sndstat');
+    if(!Snd.running()){el.textContent='Ljud: tryck OK på fjärrkontrollen (eller klicka) för att slå på';el.className='warn'}
+    else{el.textContent=Snd.isOn()?'Ljud på – M stänger av':'Ljud av – M slår på';el.className=''}
+  }
+  setInterval(sndStat,500);
   addEventListener('keydown',e=>{
     const k=e.key.length===1?e.key.toLowerCase():e.key;
+    Snd.unlock();
+    if(k==='m'){Snd.toggle();sndStat()}
     keys.add(k);
     if((k==='Enter'||k===' ')&&(phase==='lobby'||phase==='over')){e.preventDefault();startMatch()}
     if(k==='Escape'&&phase!=='lobby')toLobby();
@@ -404,7 +515,7 @@ function host(){
   addEventListener('keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));
   addEventListener('blur',()=>keys.clear());
 
-  renderLobby();renderBoard();wake();startPeer();
+  renderLobby();renderBoard();wake();startPeer();Snd.unlock();sndStat();
 }
 
 /* =================================================================
@@ -477,7 +588,13 @@ function pad(){
       s.ph==='round'?(w?w+' tog rundan':'Ingen överlevde!'):
       s.ph==='over'?(w+' vann matchen!'):'';
   }
-  $('pstart').addEventListener('click',()=>{try{conn&&conn.open&&conn.send({t:'start'})}catch(e){}});
+  // Stoppa dubbeltryck-zoom och nyp-zoom (iOS ignorerar user-scalable=no)
+  document.body.classList.add('padmode');
+  const noZoom=e=>{if(e.target.closest&&e.target.closest('input'))return;if(e.cancelable)e.preventDefault()};
+  ['touchstart','touchend','touchmove'].forEach(ev=>$('pad').addEventListener(ev,noZoom,{passive:false}));
+  ['gesturestart','gesturechange','dblclick'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
+  // Startknappen via pointerup, eftersom click blockeras av touch-hanteringen ovan
+  $('pstart').addEventListener('pointerup',e=>{e.preventDefault();try{conn&&conn.open&&conn.send({t:'start'})}catch(_){}});
 
   const held={L:new Set(),R:new Set()};
   function sendDir(){
