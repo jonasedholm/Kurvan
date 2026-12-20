@@ -23,7 +23,10 @@ input{font:inherit;font-size:20px}
 <style>
 #host{position:fixed;inset:0;display:flex}
 #stage{flex:1;display:grid;place-items:center;position:relative;padding:1.2vw}
-#cv{display:block;background:#07070c}
+#cwrap{position:relative}
+#cv,#ov{display:block}
+#cv{background:#07070c}
+#ov{position:absolute;left:0;top:0;pointer-events:none}
 #banner{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-weight:900;font-size:clamp(28px,4.6vw,90px);text-shadow:0 4px 30px #000,0 0 8px #000;pointer-events:none;line-height:1.1;padding:0 4vw}
 #banner small{display:block;font-size:.38em;font-weight:500;color:var(--ink);margin-top:.6em}
 #side{width:clamp(220px,21vw,420px);background:var(--panel);padding:2vw 1.6vw;display:flex;flex-direction:column;gap:1.2vw}
@@ -66,7 +69,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 @keyframes pop{from{transform:scale(.6);opacity:0}}
 </style>
 <div id="host" class="hide">
-  <div id="stage"><canvas id="cv"></canvas><div id="banner"></div></div>
+  <div id="stage"><div id="cwrap"><canvas id="cv"></canvas><canvas id="ov"></canvas></div><div id="banner"></div></div>
   <aside id="side">
     <h1>Kurvan</h1>
     <div id="goal"></div>
@@ -388,7 +391,7 @@ return{
 /* Uppspelning: alla ljud räknas fram i en bakgrundstråd (SynthLib) och spelas sedan som färdiga buffrar */
 const Snd=(()=>{
   let ac=null,master,musicG,duckG,sfxG,B=null,state='idle',musicSrc=null,sqG=null,sqSrc=null,sqN=-1,sqT=0;
-  let on=ls.get('kurvan-sound')!=='off';
+  let on=ls.get('kurvan-sound')==='on'; // av som standard
   const MUSIC=.6;
   function render(sr){
     return new Promise((res,rej)=>{
@@ -410,10 +413,11 @@ const Snd=(()=>{
     try{ac=new AC({latencyHint:'playback'})}catch(e){ac=new AC()}
     const lim=ac.createDynamicsCompressor();
     lim.threshold.value=-8;lim.knee.value=6;lim.ratio.value=8;lim.attack.value=.003;lim.release.value=.25;lim.connect(ac.destination);
-    master=ac.createGain();master.gain.value=on?1:0;master.connect(lim);
+    master=ac.createGain();master.gain.value=1;master.connect(lim);
     duckG=ac.createGain();duckG.connect(master);
     musicG=ac.createGain();musicG.gain.value=0;musicG.connect(duckG);
     sfxG=ac.createGain();sfxG.gain.value=.9;sfxG.connect(master);
+    if(!on&&ac.state==='running')ac.suspend().catch(()=>{});
     Snd.tap=lim; // för test/inspelning
     ac.onstatechange=start;
     state='loading';
@@ -423,7 +427,7 @@ const Snd=(()=>{
     }).catch(()=>{state='error'});
   }
   function start(){
-    if(!B||!ac||ac.state!=='running')return;
+    if(!on||!B||!ac||ac.state!=='running')return;
     if(!musicSrc){
       musicSrc=ac.createBufferSource();musicSrc.buffer=B.music;musicSrc.loop=true;musicSrc.connect(musicG);
       const t=ac.currentTime;musicG.gain.setValueAtTime(0,t);musicG.gain.linearRampToValueAtTime(MUSIC,t+2);musicSrc.start(t+.05);
@@ -433,7 +437,7 @@ const Snd=(()=>{
       sqSrc=ac.createBufferSource();sqSrc.buffer=B.squeal;sqSrc.loop=true;sqSrc.connect(sqG);sqSrc.start();
     }
   }
-  const live=()=>!!B&&!!ac&&ac.state==='running'&&!!musicSrc;
+  const live=()=>on&&!!B&&!!ac&&ac.state==='running'&&!!musicSrc;
   function play(b,opt){
     opt=opt||{};const s=ac.createBufferSource();s.buffer=b;if(opt.rate)s.playbackRate.value=opt.rate;
     let out=sfxG;if(opt.pan!=null&&ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=Math.max(-1,Math.min(1,opt.pan));p.connect(sfxG);out=p}
@@ -444,11 +448,15 @@ const Snd=(()=>{
   return{
     tap:null,
     init,
-    unlock(){init();if(!ac)return;if(ac.state!=='running')ac.resume().then(start).catch(()=>{});else start()},
-    status(){if(state==='unsupported')return'unsupported';if(state==='error')return'error';if(!B)return'loading';if(!ac||ac.state!=='running')return'locked';return on?'on':'off'},
+    unlock(){init();if(!ac||!on)return;if(ac.state!=='running')ac.resume().then(start).catch(()=>{});else start()},
+    status(){if(state==='unsupported')return'unsupported';if(state==='error')return'error';if(!on)return'off';if(!B)return'loading';if(!ac||ac.state!=='running')return'locked';return'on'},
     info(){return{state,ctx:ac&&ac.state,ms:B&&B.ms,music:!!musicSrc}},
     isOn(){return on},
-    toggle(){on=!on;ls.set('kurvan-sound',on?'on':'off');if(master)master.gain.setTargetAtTime(on?1:0,ac.currentTime,.05)},
+    toggle(){
+      on=!on;ls.set('kurvan-sound',on?'on':'off');init();if(!ac)return;
+      if(on){master.gain.cancelScheduledValues(ac.currentTime);master.gain.setValueAtTime(1,ac.currentTime);ac.resume().then(start).catch(()=>{})}
+      else{master.gain.setTargetAtTime(0,ac.currentTime,.04);setTimeout(()=>{if(!on&&ac.state==='running')ac.suspend().catch(()=>{})},250)}
+    },
     crash(p){if(!live())return;play(B.crash[Math.random()*3|0],{pan:p,rate:.9+Math.random()*.2});duck(.45,.3)},
     beep(kind){if(!live())return;play(kind==='go'?B.go:B.tick)},
     jingle(kind){if(!live())return;const b=B[kind];if(!b)return;play(b);duck(kind==='match'?.35:.5,b.duration*.8)},
@@ -468,9 +476,11 @@ const Snd=(()=>{
 function host(){
   $('host').classList.remove('hide');
   const W=1280,H=720,R=2.6,SPD=1.75,TURN=0.058,SELF=10;
-  const cv=$('cv'),ctx=cv.getContext('2d');
-  const trail=document.createElement('canvas');trail.width=1920;trail.height=1080;
-  const tctx=trail.getContext('2d');
+  // Två lager: cv = linjerna (ritas bara när de växer), ov = huvudena (rensas bara där de var)
+  const cv=$('cv'),ov=$('ov');
+  const mk=(c,a)=>{try{return c.getContext('2d',{alpha:a,desynchronized:true})}catch(e){return c.getContext('2d')}};
+  const ctx=mk(cv,false),octx=mk(ov,true);
+  let segs=[],S=1,dirty=[],ovFull=true;
   const own=new Uint8Array(W*H),stamp=new Int32Array(W*H);
   let players=[],nextPid=1,phase='lobby',tick=0,countT=0,waitT=0,target=10,peer=null,code='',lastWin=null;
   const rand=(a,b)=>a+Math.random()*(b-a);
@@ -480,8 +490,16 @@ function host(){
   function resize(){
     const st=$('stage').getBoundingClientRect(),pad=parseFloat(getComputedStyle($('stage')).paddingLeft)*2;
     const aw=st.width-pad,ah=st.height-pad,w=Math.min(aw,ah*W/H),h=w*H/W,d=Math.min(devicePixelRatio||1,2);
-    cv.style.width=w+'px';cv.style.height=h+'px';cv.width=Math.round(w*d);cv.height=Math.round(h*d);
+    for(const c of [cv,ov]){c.style.width=w+'px';c.style.height=h+'px';c.width=Math.round(w*d);c.height=Math.round(h*d)}
+    S=cv.width/W;repaint();ovFull=true;
   }
+  function clearField(){
+    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#07070c';ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.setTransform(S,0,0,S,0,0);ctx.strokeStyle='#ffd400';ctx.lineWidth=3;ctx.strokeRect(1.5,1.5,W-3,H-3);
+    ctx.lineCap='round';ctx.lineWidth=R*2;
+  }
+  function seg(c,x0,y0,x1,y1){ctx.strokeStyle=c;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke()}
+  function repaint(){clearField();for(const q of segs)seg(q[0],q[1],q[2],q[3],q[4])}
   addEventListener('resize',resize);resize();
 
   /* ----- nätverk ----- */
@@ -501,6 +519,7 @@ function host(){
       }
     });
     peer.on('connection',conn=>{
+      conn.on('open',()=>fastIn(conn));
       conn.on('data',m=>onMsg(conn,m));
       conn.on('close',()=>onClose(conn));
       conn.on('error',()=>onClose(conn));
@@ -510,6 +529,20 @@ function host(){
       if(e.type==='unavailable-id'){peer.destroy();startPeer();return}
       if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){$('netstat').textContent='Nätverksfel ('+e.type+'), försöker igen…';setTimeout(()=>{try{peer.reconnect()}catch(_){}},2000)}
     });
+  }
+  // Snabb styrkanal: oordnad, utan omsändning, så ett tappat paket aldrig håller upp nästa
+  function fastIn(conn){
+    try{
+      const pc=conn.peerConnection;if(!pc)return;
+      const ch=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0});
+      ch.onmessage=e=>{
+        const p=conn.p;if(!p||typeof e.data!=='string')return;
+        const a=e.data.split(','),seq=+a[1],d=+a[2];
+        if(a[0]!=='i'||!(seq>(p.seq||0)))return;
+        p.seq=seq;p.dir=d<0?-1:d>0?1:0;
+      };
+      conn.fast=ch;
+    }catch(e){}
   }
   function send(p,m){try{if(p.conn&&p.conn.open)p.conn.send(m)}catch(e){}}
   function freeColor(){const used=new Set(players.map(p=>p.ci));for(let i=0;i<COLORS.length;i++)if(!used.has(i))return i;return -1}
@@ -528,7 +561,7 @@ function host(){
       if(!p){p=addPlayer(cleanName(m.name),token);if(!p){try{conn.send({t:'full'})}catch(e){}return}}
       else{const n=cleanName(m.name);if(n)p.name=n}
       if(p.conn&&p.conn!==conn){try{p.conn.close()}catch(e){}}
-      p.conn=conn;p.connected=true;conn.p=p;
+      p.conn=conn;p.connected=true;conn.p=p;p.seq=0;
       send(p,{t:'hi',name:p.name,color:p.color,cname:COLORS[p.ci][0]});
       sync(p);renderLobby();renderBoard();readyChanged();
       return;
@@ -614,7 +647,7 @@ function host(){
   }
   function startRound(){
     own.fill(0);stamp.fill(0);tick=0;
-    tctx.setTransform(1,0,0,1,0,0);tctx.clearRect(0,0,trail.width,trail.height);
+    segs=[];clearField();ovFull=true;
     const ps=players.filter(p=>p.connected);
     players.forEach(p=>{p.inRound=false;p.alive=false});
     if(!ps.length){toLobby();return}
@@ -661,12 +694,10 @@ function host(){
       const d=R+.8;
       if(blocked(p.x+Math.cos(p.a)*d,p.y+Math.sin(p.a)*d,p.pid)||blocked(p.x+Math.cos(p.a-.75)*d,p.y+Math.sin(p.a-.75)*d,p.pid)||blocked(p.x+Math.cos(p.a+.75)*d,p.y+Math.sin(p.a+.75)*d,p.pid))dead.push(p);
     }
-    const ts=trail.width/W;
-    tctx.setTransform(ts,0,0,ts,0,0);tctx.lineCap='round';tctx.lineWidth=R*2;
     for(const p of live){
       if(dead.includes(p)||p.gapLeft>0)continue;
       stampDisc(p.x,p.y,p.pid);
-      tctx.strokeStyle=p.color;tctx.beginPath();tctx.moveTo(p.ox,p.oy);tctx.lineTo(p.x,p.y);tctx.stroke();
+      seg(p.color,p.ox,p.oy,p.x,p.y);segs.push([p.color,p.ox,p.oy,p.x,p.y]);
     }
     if(dead.length){
       dead.forEach(p=>{p.alive=false});
@@ -702,24 +733,25 @@ function host(){
     Snd.skid(turning);
   }
   function draw(){
-    const s=cv.width/W;
-    ctx.setTransform(1,0,0,1,0,0);
-    ctx.fillStyle='#07070c';ctx.fillRect(0,0,cv.width,cv.height);
-    ctx.drawImage(trail,0,0,cv.width,cv.height);
-    ctx.setTransform(s,0,0,s,0,0);
-    ctx.strokeStyle='#ffd400';ctx.lineWidth=3;ctx.strokeRect(1.5,1.5,W-3,H-3);
+    const o=octx,count=phase==='count';
+    o.setTransform(1,0,0,1,0,0);
+    if(ovFull||count){o.clearRect(0,0,ov.width,ov.height);ovFull=count}
+    else for(const r of dirty)o.clearRect(r[0],r[1],r[2],r[2]);
+    dirty=[];
     if(phase==='lobby')return;
-    const blink=phase==='count'&&((countT/12|0)%2===0);
+    o.setTransform(S,0,0,S,0,0);
+    const blink=count&&((countT/12|0)%2===0),hr=R+.9;
     for(const p of players){
       if(!p.inRound)continue;
-      if(phase==='count'){
-        ctx.strokeStyle=p.color;ctx.lineWidth=R*2;ctx.lineCap='round';ctx.globalAlpha=.5;
-        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+Math.cos(p.a)*34,p.y+Math.sin(p.a)*34);ctx.stroke();ctx.globalAlpha=1;
-        ctx.fillStyle=p.color;ctx.font='700 18px Rubik,sans-serif';ctx.textAlign='center';ctx.fillText(p.name,p.x,p.y-16);
+      if(count){
+        o.strokeStyle=p.color;o.lineWidth=R*2;o.lineCap='round';o.globalAlpha=.5;
+        o.beginPath();o.moveTo(p.x,p.y);o.lineTo(p.x+Math.cos(p.a)*34,p.y+Math.sin(p.a)*34);o.stroke();o.globalAlpha=1;
+        o.fillStyle=p.color;o.font='700 18px Rubik,sans-serif';o.textAlign='center';o.fillText(p.name,p.x,p.y-16);
       }
-      if(!p.alive&&phase!=='count')continue;
-      ctx.fillStyle=blink?p.color:'#ffe14d';
-      ctx.beginPath();ctx.arc(p.x,p.y,R+.9,0,Math.PI*2);ctx.fill();
+      if(!p.alive&&!count)continue;
+      o.fillStyle=blink?p.color:'#ffe14d';
+      o.beginPath();o.arc(p.x,p.y,hr,0,Math.PI*2);o.fill();
+      const sz=Math.ceil((hr*2+4)*S);dirty.push([Math.floor((p.x-hr-2)*S),Math.floor((p.y-hr-2)*S),sz]);
     }
   }
   let last=performance.now(),acc=0;
@@ -735,7 +767,8 @@ function host(){
   function sndStat(){
     const el=$('sndstat');
     const st=Snd.status();
-    el.textContent={loading:'Ljud laddas…',locked:'Ljud: tryck OK på fjärrkontrollen (eller klicka) för att slå på',on:'Ljud på – M stänger av',off:'Ljud av – M slår på',error:'Ljudet kunde inte startas',unsupported:'Webbläsaren saknar ljudstöd'}[st]||'';
+    const k=(phase==='lobby'||phase==='over')?'M':'OK/Enter';
+    el.textContent={loading:'Ljud laddas…',locked:'Ljud: tryck '+k+' igen för att slå på',on:'Ljud på – '+k+' stänger av',off:'Ljud av – '+k+' slår på',error:'Ljudet kunde inte startas',unsupported:'Webbläsaren saknar ljudstöd'}[st]||'';
     el.className=st==='locked'?'warn':'';
   }
   setInterval(sndStat,500);
@@ -744,7 +777,12 @@ function host(){
     Snd.unlock();
     if(k==='m'){Snd.toggle();sndStat()}
     keys.add(k);
-    if((k==='Enter'||k===' ')&&(phase==='lobby'||phase==='over')){e.preventDefault();startMatch()}
+    if(k==='Enter'||k===' '){
+      e.preventDefault();
+      if(e.repeat){}
+      else if(phase==='lobby'||phase==='over')startMatch();   // OK i lobbyn: starta matchen
+      else{Snd.toggle();sndStat()}                            // OK under spelet: ljud av/på
+    }
     if(k==='Escape'&&phase!=='lobby')toLobby();
     if(k==='k'&&phase==='lobby'){
       const used=new Set(players.filter(p=>p.local).map(p=>p.local[2]));
@@ -755,6 +793,7 @@ function host(){
   addEventListener('keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));
   addEventListener('blur',()=>keys.clear());
 
+  if(params.has('test'))window.__host={get players(){return players},get phase(){return phase}};
   renderLobby();renderBoard();wake();startPeer();Snd.init();Snd.unlock();sndStat();
 }
 
@@ -789,11 +828,14 @@ function pad(){
   function connect(){
     if(typeof Peer==='undefined'){fail('Kunde inte ladda PeerJS. Kolla internet.');return}
     try{if(conn)conn.close();if(peer)peer.destroy()}catch(e){}
+    fast=null;
     peer=new Peer();
     peer.on('open',()=>{
       conn=peer.connect(PFX+code.toLowerCase(),{reliable:true});
       const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är projektorns sida öppen?')},12000);
-      conn.on('open',()=>{clearTimeout(to);conn.send({t:'join',name,token})});
+      conn.on('open',()=>{clearTimeout(to);conn.send({t:'join',name,token});
+        try{const pc=conn.peerConnection;if(pc)fast=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0})}catch(e){fast=null}
+      });
       conn.on('data',onData);
       conn.on('close',()=>fail('Tappade kontakten med spelet.'));
     });
@@ -846,14 +888,21 @@ function pad(){
     const d=(held.L.size?-1:0)+(held.R.size?1:0);
     $('bL').classList.toggle('on',held.L.size>0);$('bR').classList.toggle('on',held.R.size>0);
     if(d===lastDir)return;lastDir=d;
-    try{conn&&conn.open&&conn.send({t:'in',d})}catch(e){}
+    pushDir(d);
+  }
+  let fast=null,seq=0;
+  function pushDir(d){
+    try{
+      if(fast&&fast.readyState==='open'){fast.send('i,'+(++seq)+','+d);fast.send('i,'+(++seq)+','+d)} // dubbelt för säkerhets skull
+      else if(conn&&conn.open)conn.send({t:'in',d});
+    }catch(e){}
   }
   [['L',$('bL')],['R',$('bR')]].forEach(([side,el])=>{
     el.addEventListener('pointerdown',e=>{e.preventDefault();try{el.setPointerCapture(e.pointerId)}catch(_){}held[side].add(e.pointerId);sendDir()});
     const up=e=>{held[side].delete(e.pointerId);sendDir()};
     el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('lostpointercapture',up);
   });
-  setInterval(()=>{if(conn&&conn.open&&lastDir!==null){try{conn.send({t:'in',d:lastDir})}catch(e){}}},400);
+  setInterval(()=>{if(lastDir!==null)pushDir(lastDir)},150);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){held.L.clear();held.R.clear();sendDir()}});
 }
 
