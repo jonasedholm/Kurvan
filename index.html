@@ -29,15 +29,16 @@ input{font:inherit;font-size:20px}
 #side{width:clamp(220px,21vw,420px);background:var(--panel);padding:2vw 1.6vw;display:flex;flex-direction:column;gap:1.2vw}
 #side h1{font-size:clamp(26px,2.6vw,52px);font-weight:900;color:var(--acc);line-height:1}
 #goal{color:var(--dim);font-size:clamp(14px,1.15vw,22px)}
-#board{list-style:none;display:flex;flex-direction:column;gap:.55vw;flex:1;overflow:hidden}
+#board{list-style:none;display:flex;flex-direction:column;gap:.55vw;flex:none}
 #board li{display:flex;align-items:center;gap:.8vw;font-size:clamp(16px,1.55vw,32px);font-weight:700;transition:opacity .3s}
 #board li.dead{opacity:.35}
 #board .dot{width:1em;height:1em;border-radius:50%;flex:none}
 #board .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #board .sc{font-variant-numeric:tabular-nums}
-#mini{display:flex;flex-direction:column;align-items:center;gap:.6vw;color:var(--dim);font-size:clamp(13px,1.1vw,22px);text-align:center}
-#miniqr{background:#fff;padding:.6vw;border-radius:.6vw;width:100%;transition:width .3s}
-#side.many #miniqr{width:62%}
+#mini{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:.6vw;color:var(--dim);font-size:clamp(13px,1.1vw,22px);text-align:center}
+#miniqr{background:#fff;padding:.6vw;border-radius:.6vw;width:100%;max-width:100%}
+#plist .rd{margin-left:auto;flex:none;font-size:.6em;font-weight:900;color:#111;background:#3ee65a;border-radius:99px;padding:.15em .6em}
+#plist .nr{margin-left:auto;flex:none;font-size:.6em;font-weight:500;color:var(--dim)}
 #miniqr img,#miniqr canvas{display:block;width:100%!important;height:auto!important}
 #minicode b{color:var(--ink);font-size:1.5em;letter-spacing:.1em;margin-left:.3em}
 
@@ -84,7 +85,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
     <div>
       <h2>Spelare <span id="pc"></span></h2>
       <ul id="plist"></ul>
-      <p class="hint">Tryck <b>Starta</b> på valfri mobil, eller <b>OK/Enter</b> på fjärrkontrollen.<br>Först till 10 poäng per motståndare, och man måste leda med 2.</p>
+      <p class="hint">Matchen startar när alla tryckt <b>Klar</b> på sin mobil, eller direkt med <b>OK/Enter</b> på fjärrkontrollen.<br>Först till 10 poäng per motståndare, och man måste leda med 2.</p>
     </div>
   </div>
   <div id="netstat">Ansluter…</div>
@@ -117,7 +118,8 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 .pb.on svg{transform:scale(.94)}
 #over{position:absolute;inset:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;pointer-events:none;text-align:center}
 #pstat{font-size:22px;font-weight:700;text-shadow:0 2px 10px #000;padding:0 20px}
-#pstart{pointer-events:auto;padding:18px 40px;font-size:26px}
+#pstart{pointer-events:auto;padding:20px 48px;font-size:28px;min-width:200px}
+#pstart.is{background:#3ee65a}
 #pad.dead .pb{filter:grayscale(.8) brightness(.6)}
 #lost{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px;text-align:center;font-size:20px}
 </style>
@@ -134,7 +136,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   <div id="ctrls">
     <div class="pb" id="bL"><svg viewBox="0 0 100 100"><path d="M68 10 22 50l46 40z"/></svg></div>
     <div class="pb" id="bR"><svg viewBox="0 0 100 100"><path d="M32 10l46 40-46 40z"/></svg></div>
-    <div id="over"><div id="pstat">Ansluter…</div><button class="btn hide" id="pstart">Starta</button></div>
+    <div id="over"><div id="pstat">Ansluter…</div><button class="btn hide" id="pstart">Klar</button></div>
   </div>
 </div>
 <div id="lost" class="hide"><div id="losttxt">Tappade kontakten med spelet.</div><button class="btn" id="rebtn">Anslut igen</button></div>
@@ -514,7 +516,7 @@ function host(){
   function cleanName(s){return String(s||'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,12)}
   function addPlayer(name,token,local){
     const ci=freeColor();if(ci<0)return null;
-    const p={pid:nextPid++,token,name:name||COLORS[ci][0],ci,color:COLORS[ci][1],conn:null,connected:true,local:local||null,dir:0,score:0,alive:false,inRound:false,x:0,y:0,a:0,gapLeft:0,gapT:0};
+    const p={pid:nextPid++,token,name:name||COLORS[ci][0],ci,color:COLORS[ci][1],conn:null,connected:true,ready:false,local:local||null,dir:0,score:0,alive:false,inRound:false,x:0,y:0,a:0,gapLeft:0,gapT:0};
     if(nextPid>250)nextPid=1;
     players.push(p);return p;
   }
@@ -528,18 +530,18 @@ function host(){
       if(p.conn&&p.conn!==conn){try{p.conn.close()}catch(e){}}
       p.conn=conn;p.connected=true;conn.p=p;
       send(p,{t:'hi',name:p.name,color:p.color,cname:COLORS[p.ci][0]});
-      sync(p);renderLobby();renderBoard();
+      sync(p);renderLobby();renderBoard();readyChanged();
       return;
     }
     const p=conn.p;if(!p)return;
     if(m.t==='in'){const d=+m.d;p.dir=d<0?-1:d>0?1:0}
-    else if(m.t==='start'){if(phase==='lobby'||phase==='over')startMatch()}
+    else if(m.t==='ready'||m.t==='start'){p.ready=m.t==='start'?true:!!m.v;readyChanged()}
   }
   function onClose(conn){
     const p=conn.p;if(!p||p.conn!==conn)return;
     p.conn=null;p.connected=false;p.dir=0;
     if(phase==='lobby')players=players.filter(q=>q!==p);
-    renderLobby();renderBoard();
+    renderLobby();renderBoard();readyChanged();
   }
 
   /* ----- UI ----- */
@@ -554,31 +556,55 @@ function host(){
     const ps=players.filter(p=>p.connected);
     $('pc').textContent=ps.length?'('+ps.length+')':'';
     if(!ps.length){const e=document.createElement('li');e.className='empty';e.textContent='Inga spelare än. Scanna koden!';ul.append(e)}
-    ps.forEach(p=>{const e=li(p);if(p.local){const k=document.createElement('span');k.textContent=' ('+p.local[2]+')';k.style.color='var(--dim)';k.style.fontWeight='500';e.append(k)}ul.append(e)});
+    ps.forEach(p=>{const e=li(p),k=document.createElement('span');if(p.local){k.className='nr';k.textContent=p.local[2]}else if(p.ready){k.className='rd';k.textContent='Klar'}else{k.className='nr';k.textContent='väntar'}e.append(k);ul.append(e)});
   }
   function renderBoard(){
     const ol=$('board');ol.innerHTML='';
-    $('side').classList.toggle('many',players.filter(p=>p.inRound||p.connected).length>7);
     players.filter(p=>p.inRound||p.connected).sort((a,b)=>b.score-a.score).forEach(p=>{
       const e=li(p,(phase==='play'||phase==='round'||phase==='count')&&p.inRound&&!p.alive?'dead':'');
       if(!p.connected){e.querySelector('.nm').textContent=p.name+' (borta)'}
       const s=document.createElement('span');s.className='sc';s.textContent=p.score;e.append(s);ol.append(e);
     });
     $('goal').textContent='Först till '+target+' (leda med 2)';
+    fitQR();
   }
+  // QR-koden är så stor som möjligt och krymper bara om spelarlistan inte får plats
+  function fitQR(){
+    const q=$('miniqr'),sd=$('side'),cs=getComputedStyle(sd);
+    let w=sd.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+    q.style.width=w+'px';
+    while(sd.scrollHeight>sd.clientHeight+1&&w>70){w-=6;q.style.width=w+'px'}
+  }
+  addEventListener('resize',()=>fitQR());
   function banner(text,color,small){
     const b=$('banner');b.textContent=text||'';b.style.color=color||'var(--ink)';
     if(small){const s=document.createElement('small');s.textContent=small;b.append(s)}
   }
   function sync(p){
-    send(p,{t:'st',ph:phase,alive:!!(p.inRound&&p.alive),inRound:p.inRound,score:p.score,target,win:lastWin});
+    const ph=players.filter(q=>q.connected&&!q.local);
+    send(p,{t:'st',ph:phase,alive:!!(p.inRound&&p.alive),inRound:p.inRound,score:p.score,target,win:lastWin,ready:!!p.ready,rd:ph.filter(q=>q.ready).length,tot:ph.length});
   }
   const syncAll=()=>players.forEach(sync);
 
   /* ----- spellogik ----- */
+  // Alla mobiler som tryckt Klar -> starta automatiskt
+  let autoT=null;
+  function readyChanged(){
+    if(phase!=='lobby'&&phase!=='over')return;
+    const ph=players.filter(q=>q.connected&&!q.local),rd=ph.filter(q=>q.ready).length;
+    renderLobby();syncAll();
+    if(phase==='over'){const top=players.slice().sort((a,b)=>b.score-a.score)[0];banner((lastWin||'')+' vann matchen!',top?top.color:'',rd+' av '+ph.length+' klara – eller tryck OK')}
+    clearTimeout(autoT);
+    if(ph.length&&rd===ph.length){
+      if(phase==='over')banner('Alla klara!','#3ee65a','Ny match startar…');
+      else $('pc').textContent='– alla klara, startar!';
+      autoT=setTimeout(()=>{const p2=players.filter(q=>q.connected&&!q.local);if((phase==='lobby'||phase==='over')&&p2.length&&p2.every(q=>q.ready))startMatch()},1200);
+    }
+  }
   function startMatch(){
     const ps=players.filter(p=>p.connected);
     if(!ps.length)return;
+    clearTimeout(autoT);players.forEach(p=>p.ready=false);
     players=players.filter(p=>p.connected);
     players.forEach(p=>p.score=0);
     lastWin=null;
@@ -657,7 +683,8 @@ function host(){
     const top=ranked[0],second=ranked[1];
     if(top&&top.score>=target&&(!second||top.score-second.score>=2)){
       phase='over';lastWin=top.name;
-      banner(top.name+' vann matchen!',top.color,'Tryck Starta på en mobil för en ny match');
+      players.forEach(p=>p.ready=false);
+      banner(top.name+' vann matchen!',top.color,'Tryck Klar på mobilerna för en ny match – eller OK');
       setTimeout(()=>Snd.jingle('match'),400);
     }else{
       phase='round';waitT=190;lastWin=w?w.name:null;
@@ -792,14 +819,15 @@ function pad(){
     $('pscore').textContent=s.score|0;
     $('pad').classList.toggle('dead',(s.ph==='play'||s.ph==='round')&&!s.alive);
     b.classList.toggle('hide',!(s.ph==='lobby'||s.ph==='over'));
-    b.textContent=s.ph==='over'?'Ny match':'Starta';
+    b.textContent=s.ready?'Klar ✓':'Klar';b.classList.toggle('is',!!s.ready);
+    const wait=s.tot?((s.ready?'Väntar på de andra':'Tryck Klar när du är redo')+' ('+(s.rd|0)+' av '+(s.tot|0)+' klara)'):'';
     const w=s.win?String(s.win):'';
     st.textContent=
-      s.ph==='lobby'?'Väntar på att matchen startar':
+      s.ph==='lobby'?wait:
       s.ph==='count'?'Gör dig redo…':
       s.ph==='play'?(s.alive?'':(s.inRound?'Du åkte ut! Vänta på nästa runda.':'Du är med från nästa runda.')):
       s.ph==='round'?(w?w+' tog rundan':'Ingen överlevde!'):
-      s.ph==='over'?(w+' vann matchen!'):'';
+      s.ph==='over'?(w+' vann matchen! '+wait):'';
   }
   // Stoppa dubbeltryck-zoom och nyp-zoom (iOS ignorerar user-scalable=no)
   document.body.classList.add('padmode');
@@ -807,7 +835,11 @@ function pad(){
   ['touchstart','touchend','touchmove'].forEach(ev=>$('pad').addEventListener(ev,noZoom,{passive:false}));
   ['gesturestart','gesturechange','dblclick'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
   // Startknappen via pointerup, eftersom click blockeras av touch-hanteringen ovan
-  $('pstart').addEventListener('pointerup',e=>{e.preventDefault();try{conn&&conn.open&&conn.send({t:'start'})}catch(_){}});
+  let lastTap=0;
+  const tapReady=e=>{e.preventDefault();const now=Date.now();if(now-lastTap<500)return;lastTap=now;
+    state.ready=!state.ready;renderState();
+    try{conn&&conn.open&&conn.send({t:'ready',v:state.ready})}catch(_){}};
+  $('pstart').addEventListener('pointerup',tapReady);$('pstart').addEventListener('click',tapReady);
 
   const held={L:new Set(),R:new Set()};
   function sendDir(){
