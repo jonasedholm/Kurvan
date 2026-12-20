@@ -391,7 +391,7 @@ return{
 /* Uppspelning: alla ljud räknas fram i en bakgrundstråd (SynthLib) och spelas sedan som färdiga buffrar */
 const Snd=(()=>{
   let ac=null,master,musicG,duckG,sfxG,B=null,state='idle',musicSrc=null,sqG=null,sqSrc=null,sqN=-1,sqT=0;
-  let on=ls.get('kurvan-sound')==='on'; // av som standard
+  let on=true; // ljudet är alltid på när sidan startar
   const MUSIC=.6;
   function render(sr){
     return new Promise((res,rej)=>{
@@ -413,11 +413,10 @@ const Snd=(()=>{
     try{ac=new AC({latencyHint:'playback'})}catch(e){ac=new AC()}
     const lim=ac.createDynamicsCompressor();
     lim.threshold.value=-8;lim.knee.value=6;lim.ratio.value=8;lim.attack.value=.003;lim.release.value=.25;lim.connect(ac.destination);
-    master=ac.createGain();master.gain.value=1;master.connect(lim);
+    master=ac.createGain();master.gain.value=on?1:0;master.connect(lim);
     duckG=ac.createGain();duckG.connect(master);
     musicG=ac.createGain();musicG.gain.value=0;musicG.connect(duckG);
     sfxG=ac.createGain();sfxG.gain.value=.9;sfxG.connect(master);
-    if(!on&&ac.state==='running')ac.suspend().catch(()=>{});
     Snd.tap=lim; // för test/inspelning
     ac.onstatechange=start;
     state='loading';
@@ -427,7 +426,7 @@ const Snd=(()=>{
     }).catch(()=>{state='error'});
   }
   function start(){
-    if(!on||!B||!ac||ac.state!=='running')return;
+    if(!B||!ac||ac.state!=='running')return;
     if(!musicSrc){
       musicSrc=ac.createBufferSource();musicSrc.buffer=B.music;musicSrc.loop=true;musicSrc.connect(musicG);
       const t=ac.currentTime;musicG.gain.setValueAtTime(0,t);musicG.gain.linearRampToValueAtTime(MUSIC,t+2);musicSrc.start(t+.05);
@@ -448,15 +447,17 @@ const Snd=(()=>{
   return{
     tap:null,
     init,
-    unlock(){init();if(!ac||!on)return;if(ac.state!=='running')ac.resume().then(start).catch(()=>{});else start()},
+    unlock(){init();if(!ac)return;if(ac.state!=='running')ac.resume().then(start).catch(()=>{});else start()},
     status(){if(state==='unsupported')return'unsupported';if(state==='error')return'error';if(!on)return'off';if(!B)return'loading';if(!ac||ac.state!=='running')return'locked';return'on'},
     info(){return{state,ctx:ac&&ac.state,ms:B&&B.ms,music:!!musicSrc}},
     isOn(){return on},
-    toggle(){
-      on=!on;ls.set('kurvan-sound',on?'on':'off');init();if(!ac)return;
-      if(on){master.gain.cancelScheduledValues(ac.currentTime);master.gain.setValueAtTime(1,ac.currentTime);ac.resume().then(start).catch(()=>{})}
-      else{master.gain.setTargetAtTime(0,ac.currentTime,.04);setTimeout(()=>{if(!on&&ac.state==='running')ac.suspend().catch(()=>{})},250)}
+    // Av/på sker enbart med huvudvolymen: omedelbart och utan asynkrona steg
+    set(v){
+      on=!!v;init();if(!ac)return;
+      const t=ac.currentTime,g=master.gain;g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(on?1:0,t+.03);
+      if(on&&ac.state!=='running')ac.resume().then(start).catch(()=>{});
     },
+    toggle(){this.set(!on)},
     crash(p){if(!live())return;play(B.crash[Math.random()*3|0],{pan:p,rate:.9+Math.random()*.2});duck(.45,.3)},
     beep(kind){if(!live())return;play(kind==='go'?B.go:B.tick)},
     jingle(kind){if(!live())return;const b=B[kind];if(!b)return;play(b);duck(kind==='match'?.35:.5,b.duration*.8)},
@@ -763,26 +764,29 @@ function host(){
   requestAnimationFrame(frame);
 
   /* ----- tangentbord: fjärrkontroll + testspelare ----- */
-  addEventListener('pointerdown',()=>Snd.unlock());
+  // OK på fjärrkontrollen kan komma som Enter-tangent eller som musklick (TV-webbläsare med pekare)
+  let lastOk=0;
+  function ok(){
+    const now=performance.now();if(now-lastOk<350)return;lastOk=now;
+    if(phase==='lobby'||phase==='over'){Snd.unlock();startMatch()}
+    else if(Snd.status()==='locked')Snd.unlock();      // ljudet var blockerat av webbläsaren: lås upp, stäng inte av
+    else Snd.toggle();
+    sndStat();
+  }
+  addEventListener('pointerdown',e=>{if(e.button===0||e.pointerType!=='mouse')ok()});
   function sndStat(){
     const el=$('sndstat');
     const st=Snd.status();
-    const k=(phase==='lobby'||phase==='over')?'M':'OK/Enter';
-    el.textContent={loading:'Ljud laddas…',locked:'Ljud: tryck '+k+' igen för att slå på',on:'Ljud på – '+k+' stänger av',off:'Ljud av – '+k+' slår på',error:'Ljudet kunde inte startas',unsupported:'Webbläsaren saknar ljudstöd'}[st]||'';
+    const lob=phase==='lobby'||phase==='over';
+    el.textContent={loading:'Ljud laddas…',locked:lob?'Ljudet startar när ni trycker OK':'Tryck OK för att starta ljudet',on:lob?'Ljud på':'Ljud på – OK stänger av',off:lob?'Ljud av – slå på med OK under spelet':'Ljud av – OK slår på',error:'Ljudet kunde inte startas',unsupported:'Webbläsaren saknar ljudstöd'}[st]||'';
     el.className=st==='locked'?'warn':'';
   }
   setInterval(sndStat,500);
   addEventListener('keydown',e=>{
     const k=e.key.length===1?e.key.toLowerCase():e.key;
-    Snd.unlock();
-    if(k==='m'){Snd.toggle();sndStat()}
+    if(k==='m'){Snd.unlock();Snd.toggle();sndStat()}
     keys.add(k);
-    if(k==='Enter'||k===' '){
-      e.preventDefault();
-      if(e.repeat){}
-      else if(phase==='lobby'||phase==='over')startMatch();   // OK i lobbyn: starta matchen
-      else{Snd.toggle();sndStat()}                            // OK under spelet: ljud av/på
-    }
+    if(k==='Enter'||k===' '||k==='Select'||e.keyCode===23){e.preventDefault();if(!e.repeat)ok()}
     if(k==='Escape'&&phase!=='lobby')toLobby();
     if(k==='k'&&phase==='lobby'){
       const used=new Set(players.filter(p=>p.local).map(p=>p.local[2]));
