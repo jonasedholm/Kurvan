@@ -159,117 +159,303 @@ const COLORS=[['Röd','#ff3b3b'],['Gul','#ffd400'],['Grön','#3ee65a'],['Cyan','
 /* =================================================================
    LJUD (syntas i webbläsaren – inga ljudfiler)
    ================================================================= */
-const Snd=(()=>{
-  let ac=null,master,music,sfx,noiseBuf,loopBuf=null,loopSrc=null,rendering=false;
-  let sqG,sqO1,sqO2,sqLevel=-1,sqTick=0;
-  let on=ls.get('kurvan-sound')!=='off';
-  const BPM=114,S16=60/BPM/4,STEPS=128;
-  const mf=m=>440*Math.pow(2,(m-69)/12);
-  // Am7 – D7 – Fmaj7 – E7
-  const PROG=[[45,[57,60,64,67]],[38,[57,60,62,66]],[41,[57,60,64,65]],[40,[56,59,62,64]]];
-  const BASS=[[0,0],[3,12],[6,0],[7,0],[10,12],[11,7],[14,10]];
-  const MEL=[76,null,74,72,null,72,74,null,76,null,79,null,76,74,null,72];
+/*SYNTH-START*/
+function SynthLib(){
+'use strict';
+const TAU=Math.PI*2;
+let seed=0x2545f491;
+const rnd=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296};
+const nz=()=>rnd()*2-1;
+const mf=m=>440*Math.pow(2,(m-69)/12);
+const blep=(t,dt)=>{if(t<dt){t/=dt;return t+t-t*t-1}if(t>1-dt){t=(t-1)/dt;return t*t+t+t+1}return 0};
 
-  // Instrument som kan spelas i valfri ljudkontext (både live och förrenderat)
-  function kit(c,out,verb){
-    const env=(g,t,peak,dec,att)=>{g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(peak,t+(att||.004));g.gain.exponentialRampToValueAtTime(.0001,t+dec)};
-    const osc=(type,f,t,dur,dest)=>{const o=c.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);o.connect(dest);o.start(t);o.stop(t+dur+.05);return o};
-    const noise=(t,dur,dest)=>{const s=c.createBufferSource();s.buffer=noiseBuf;s.connect(dest);s.start(t,Math.random()*1.5);s.stop(t+dur+.05);return s};
-    const gain=dest=>{const g=c.createGain();g.connect(dest);return g};
-    const filt=(type,f,q,dest)=>{const b=c.createBiquadFilter();b.type=type;b.frequency.value=f;if(q)b.Q.value=q;b.connect(dest);return b};
-    const I={env,osc,noise,gain,filt};
-    I.kick=t=>{const g=gain(out);env(g,t,.9,.32);const o=osc('sine',150,t,.35,g);o.frequency.exponentialRampToValueAtTime(42,t+.13)};
-    I.snare=(t,v=1)=>{const g=gain(out);if(verb)g.connect(verb);env(g,t,.42*v,.2);noise(t,.22,filt('highpass',1300,0,g));const g2=gain(out);env(g2,t,.25*v,.09);osc('triangle',195,t,.1,g2)};
-    I.hat=(t,dur,v)=>{const g=gain(out);env(g,t,v,dur,.002);noise(t,dur,filt('highpass',7500,0,g))};
-    I.bass=(f,t)=>{const g=gain(out);env(g,t,.42,.24);const lp=filt('lowpass',1800,9,g);lp.frequency.setValueAtTime(1800,t);lp.frequency.exponentialRampToValueAtTime(260,t+.18);osc('sawtooth',f,t,.26,lp);osc('square',f/2,t,.26,lp)};
-    I.stab=(notes,t)=>{const g=gain(out);if(verb)g.connect(verb);env(g,t,.055,.2);const lp=filt('lowpass',2600,2,g);notes.forEach(m=>{osc('sawtooth',mf(m)*1.004,t,.22,lp);osc('sawtooth',mf(m)*.996,t,.22,lp)})};
-    I.lead=(f,t,dur,v)=>{const g=gain(out);if(verb)g.connect(verb);env(g,t,v||.05,dur||.14);osc('square',f,t,dur||.14,filt('lowpass',3200,0,g))};
-    I.step=(s,t)=>{
-      const st=s%16,bar=(s>>4)%4,sec=(s>>6)%2,[root,ch]=PROG[bar];
-      if(st===0||st===8||(sec&&st===10))I.kick(t);
-      if(st===4||st===12)I.snare(t);
-      if(bar===3&&st>=13&&sec)I.snare(t,.5);
-      if(st%2===0)I.hat(t,.045,st%4===2?.16:.09);
-      if(st===14)I.hat(t,.22,.12);
-      for(const [bs,iv] of BASS)if(bs===st)I.bass(mf(root+iv),t);
-      if(st===2||st===7||st===10)I.stab(ch,t);
-      if(sec){if(st%2===1)I.lead(mf(ch[(st>>1)%4]+12),t,.1,.035)}
-      else if(bar%2===1&&MEL[st]!=null)I.lead(mf(MEL[st]-(bar===3?2:0)),t,.22,.045);
+/* ---------- byggstenar ---------- */
+function Osc(sr,ph){this.sr=sr;this.p=ph==null?rnd():ph}
+Osc.prototype.saw=function(f){const dt=f/this.sr,p=this.p,v=2*p-1-blep(p,dt);this.p=p+dt;if(this.p>=1)this.p-=1;return v};
+Osc.prototype.sq=function(f,pw){pw=pw||.5;const dt=f/this.sr,p=this.p,v=(p<pw?1:-1)+blep(p,dt)-blep((p-pw+1)%1,dt);this.p=p+dt;if(this.p>=1)this.p-=1;return v};
+Osc.prototype.sin=function(f){const v=Math.sin(TAU*this.p);this.p+=f/this.sr;if(this.p>=1)this.p-=1;return v};
+function SVF(sr){this.sr=sr;this.a=0;this.b=0;this.lp=0;this.bp=0;this.hp=0}
+SVF.prototype.run=function(x,fc,q){
+  const g=Math.tan(Math.PI*Math.min(Math.max(fc,20),this.sr*.45)/this.sr),k=1/q,a1=1/(1+g*(g+k)),a2=g*a1,a3=g*a2;
+  const v3=x-this.b,v1=a1*this.a+a2*v3,v2=this.b+a2*this.a+a3*v3;
+  this.a=2*v1-this.a;this.b=2*v2-this.b;this.lp=v2;this.bp=v1;this.hp=x-k*v1-v2;return v2};
+
+// Mixbuss: torr stereo + mono-sändningar till reverb och delay
+function Mix(sr,sec){const n=Math.ceil(sr*sec);return{sr,n,L:new Float32Array(n),R:new Float32Array(n),rv:new Float32Array(n),dl:new Float32Array(n)}}
+const pan=p=>[Math.cos((p+1)*Math.PI/4)*1.4142,Math.sin((p+1)*Math.PI/4)*1.4142];
+function W(M,i,v,g,rs,ds){if(i<0||i>=M.n)return;M.L[i]+=v*g[0];M.R[i]+=v*g[1];if(rs)M.rv[i]+=v*rs;if(ds)M.dl[i]+=v*ds}
+function W2(M,i,l,r,rs,ds){if(i<0||i>=M.n)return;M.L[i]+=l;M.R[i]+=r;if(rs)M.rv[i]+=(l+r)*.5*rs;if(ds)M.dl[i]+=(l+r)*.5*ds}
+const C=[1,1];
+
+/* ---------- effekter ---------- */
+function reverb(M,wet,size){
+  const s=M.sr/44100,CL=[1116,1188,1277,1356,1422,1491],AP=[556,441,341],fb=size||.8,d=.3;
+  const chan=(off,out)=>{
+    const cs=CL.map(c=>({b:new Float32Array(Math.round((c+off)*s)),i:0,f:0}));
+    const as=AP.map(a=>({b:new Float32Array(Math.round((a+off)*s)),i:0}));
+    for(let n=0;n<M.n;n++){
+      const x=M.rv[n]*.06;let y=0;
+      for(let k=0;k<cs.length;k++){const c=cs[k],o=c.b[c.i];c.f=o*(1-d)+c.f*d;c.b[c.i]=x+c.f*fb;if(++c.i>=c.b.length)c.i=0;y+=o}
+      for(let k=0;k<as.length;k++){const a=as[k],o=a.b[a.i],z=o-y;a.b[a.i]=y+o*.5;if(++a.i>=a.b.length)a.i=0;y=z}
+      out[n]+=y*wet;
+    }};
+  chan(0,M.L);chan(23,M.R);
+}
+function delay(M,sec,fb,wet){
+  const D=Math.round(sec*M.sr),bl=new Float32Array(D),br=new Float32Array(D);let i=0,lL=0,lR=0;
+  for(let n=0;n<M.n;n++){const oL=bl[i],oR=br[i];lL+=(oL-lL)*.3;lR+=(oR-lR)*.3;bl[i]=M.dl[n]+lR*fb;br[i]=lL*fb;M.L[n]+=oL*wet;M.R[n]+=oR*wet;if(++i>=D)i=0}
+}
+// Avsluta: vik ev. efterklang över loopens början, mjukklipp och normalisera
+function finish(M,loopN,peak){
+  let L=M.L,R=M.R;
+  if(loopN){for(let n=loopN;n<M.n;n++){L[n-loopN]+=L[n];R[n-loopN]+=R[n]}L=L.slice(0,loopN);R=R.slice(0,loopN)}
+  let p=1e-9;for(let n=0;n<L.length;n++){const a=Math.abs(L[n]),b=Math.abs(R[n]);if(a>p)p=a;if(b>p)p=b}
+  const pre=1.25/p,post=peak/Math.tanh(1.25);
+  for(let n=0;n<L.length;n++){L[n]=Math.tanh(L[n]*pre)*post;R[n]=Math.tanh(R[n]*pre)*post}
+  if(!loopN){const F=Math.min(L.length,M.sr*.25|0);for(let i=0;i<F;i++){const g=i/F,k=L.length-1-i;L[k]*=g*g;R[k]*=g*g}}
+  return [L,R];
+}
+
+/* ---------- instrument ---------- */
+function kick(M,i0,vel){
+  const sr=M.sr,n=sr*.5|0,o=new Osc(sr,0);
+  for(let j=0;j<n;j++){const t=j/sr;let v=o.sin(44+125*Math.exp(-t*30))*Math.exp(-t*7)+nz()*Math.exp(-t*500)*.3;W(M,i0+j,Math.tanh(v*1.7)*.95*vel,C,0,0)}
+}
+function snare(M,i0,vel){ // 80-tals "gated reverb"-virvel
+  const sr=M.sr,n=sr*.32|0,o=new Osc(sr,0),f=new SVF(sr),f2=new SVF(sr);
+  for(let j=0;j<n;j++){
+    const t=j/sr,x=nz();f.run(x,1100,.7);f2.run(x,5000,.6);
+    const gate=t<.17?1:Math.max(0,1-(t-.17)/.02);
+    const v=o.sin(185)*Math.exp(-t*24)*.6+f.hp*Math.exp(-t*15)*.55+f2.lp*gate*Math.exp(-t*4)*.3;
+    W(M,i0+j,v*vel,C,.5,0);
+  }
+}
+function hat(M,i0,vel,open){
+  const sr=M.sr,n=sr*(open?.4:.07)|0,f=new SVF(sr),g=pan(.3),dec=open?9:60;
+  for(let j=0;j<n;j++){const t=j/sr;f.run(nz(),8500,.9);W(M,i0+j,f.hp*Math.exp(-t*dec)*.35*vel,g,open?.15:0,0)}
+}
+function cymbal(M,i0,vel){
+  const sr=M.sr,n=sr*1.8|0,f=new SVF(sr),o1=new Osc(sr),o2=new Osc(sr);
+  for(let j=0;j<n;j++){const t=j/sr;const x=nz()*.8+o1.sq(5413)*o2.sq(7919)*.2;f.run(x,6500,.7);W(M,i0+j,f.hp*Math.exp(-t*2.6)*.3*vel,C,.3,0)}
+}
+function bass(M,i0,len,m,vel){
+  const sr=M.sr,f=mf(m),rel=sr*.04|0,n=len+rel,o1=new Osc(sr),o2=new Osc(sr),fl=new SVF(sr);
+  for(let j=0;j<n;j++){
+    const t=j/sr,r=j<len?1:1-(j-len)/rel,amp=Math.min(1,t/.003)*r*(.6+.4*Math.exp(-t*9));
+    const y=fl.run(o1.saw(f)*.7+o2.sq(f*.5)*.6,170+2800*Math.exp(-t*17)*vel,2.4);
+    W(M,i0+j,Math.tanh(y*1.9)*.5*amp*vel,C,0,0);
+  }
+}
+function stab(M,i0,notes,vel){ // syntbrass-ackord
+  const sr=M.sr,n=sr*.4|0,os=notes.map(()=>[new Osc(sr),new Osc(sr)]),fL=new SVF(sr),fR=new SVF(sr);
+  for(let j=0;j<n;j++){
+    const t=j/sr;let l=0,r=0;
+    for(let k=0;k<notes.length;k++){const f=mf(notes[k]);l+=os[k][0].saw(f*.9965);r+=os[k][1].saw(f*1.0035)}
+    const fc=600+4200*Math.exp(-t*10),a=Math.min(1,t/.004)*Math.exp(-t*6)*.075*vel;
+    W2(M,i0+j,fL.run(l,fc,1.1)*a,fR.run(r,fc,1.1)*a,.45,0);
+  }
+}
+function pad(M,i0,len,notes){
+  const sr=M.sr,rel=sr*.7|0,n=len+rel,os=notes.map(()=>[new Osc(sr),new Osc(sr),new Osc(sr)]),fL=new SVF(sr),fR=new SVF(sr);
+  for(let j=0;j<n;j++){
+    const t=j/sr,a=Math.min(1,t/.35)*(j<len?1:1-(j-len)/rel)*.028;let l=0,r=0;
+    for(let k=0;k<notes.length;k++){const f=mf(notes[k]),o=os[k];const c=o[1].saw(f);l+=o[0].saw(f*.996)+c*.6;r+=o[2].saw(f*1.004)+c*.6}
+    const fc=1300+500*Math.sin(TAU*.15*(i0+j)/sr);
+    W2(M,i0+j,fL.run(l,fc,.6)*a,fR.run(r,fc,.6)*a,.5,0);
+  }
+}
+function lead(M,i0,len,m,vel){
+  const sr=M.sr,f=mf(m),rel=sr*.08|0,n=len+rel,o1=new Osc(sr),o2=new Osc(sr),fl=new SVF(sr);
+  for(let j=0;j<n;j++){
+    const t=j/sr,vib=t>.14?Math.sin(TAU*5.6*t)*.011*Math.min(1,(t-.14)/.2):0,fr=f*(1+vib);
+    const a=Math.min(1,t/.006)*(j<len?1:1-(j-len)/rel)*(.75+.25*Math.exp(-t*6));
+    const y=fl.run(o1.sq(fr,.32)*.6+o2.saw(fr*1.003)*.45,2400+2200*Math.exp(-t*7),1);
+    W(M,i0+j,y*.17*a*vel,C,.25,.4);
+  }
+}
+function arp(M,i0,m,vel,p){
+  const sr=M.sr,f=mf(m),n=sr*.18|0,o=new Osc(sr),fl=new SVF(sr),g=pan(p);
+  for(let j=0;j<n;j++){const t=j/sr;W(M,i0+j,fl.run(o.sq(f,.25),900+5500*Math.exp(-t*28),1.2)*Math.exp(-t*16)*.11*vel,g,.25,.3)}
+}
+function brass(M,i0,len,m,vel){
+  const sr=M.sr,f=mf(m),rel=sr*.15|0,n=len+rel,o1=new Osc(sr),o2=new Osc(sr),fL=new SVF(sr),fR=new SVF(sr);
+  for(let j=0;j<n;j++){
+    const t=j/sr,a=Math.min(1,t/.012)*(j<len?1:1-(j-len)/rel)*.2*vel,fc=700+3800*(1-Math.exp(-t*30))*Math.exp(-t*1.8);
+    W2(M,i0+j,fL.run(o1.saw(f*.997),fc,1)*a,fR.run(o2.saw(f*1.003),fc,1)*a,.4,0);
+  }
+}
+
+/* ---------- musik: 16 takter funkig 80-tal i A-moll ---------- */
+function music(sr){
+  const BPM=114,S=60/BPM/4,SW=.12,STEPS=256;
+  const T=s=>(Math.floor(s/2)*2+(s%2?1+SW:0))*S;
+  const I=s=>Math.round(T(s)*sr),D=(s,l)=>I(s+l)-I(s);
+  const loopN=Math.round(STEPS*S*sr);
+  const M=Mix(sr,STEPS*S+3);
+  const A=[[45,[57,60,64,67]],[38,[57,60,62,66]],[41,[57,60,64,65]],[40,[56,59,62,64]]];  // Am7 D7 Fmaj7 E7
+  const B=[[38,[57,60,62,65]],[43,[55,59,62,65]],[36,[55,59,60,64]],[45,[55,60,64,67]]];  // Dm7 G7 Cmaj7 Am7
+  const P1=[[0,76,2],[3,79,1],[4,81,3],[8,79,2],[10,76,2],[12,74,2],[14,76,8],[24,72,2],[26,74,2],[28,76,4]];
+  const P2=[[0,77,2],[2,76,2],[4,72,3],[8,74,2],[10,72,2],[12,71,4],[16,68,2],[18,71,2],[20,74,2],[22,76,8]];
+  const P3=[[0,84,2],[2,81,2],[4,79,2],[6,76,2],[8,79,3],[12,81,4],[16,79,2],[18,76,2],[20,74,2],[22,72,2],[24,74,8]];
+  const BASS=[[0,0,2,1],[3,12,1,.85],[6,0,1,.8],[7,0,1,.55],[10,12,1,.9],[11,10,1,.75],[13,0,1,.6],[14,7,2,.85]];
+  const WALK=[[0,0,2,1],[3,12,1,.85],[6,0,1,.8],[8,0,2,.9],[10,12,1,.9],[12,12,1,.85],[13,10,1,.8],[14,7,1,.85],[15,5,1,.8]];
+  for(let bar=0;bar<16;bar++){
+    const sec=bar>>2,b4=bar%4,[root,ch]=(sec===2?B:A)[b4],s0=bar*16;
+    // trummor
+    [[0,1],[3,.55],[8,.95],[10,.8]].forEach(([s,v])=>kick(M,I(s0+s),v));
+    if(bar===15){[[4,1],[12,.55],[13,.65],[14,.8],[15,1]].forEach(([s,v])=>snare(M,I(s0+s),v))}
+    else [[4,1],[12,1],[7,.22],[15,.18]].forEach(([s,v])=>snare(M,I(s0+s),v));
+    for(let s=0;s<16;s++){if(s===14&&bar!==15){hat(M,I(s0+s),.8,true);continue}hat(M,I(s0+s),s%4===0?.75:s%2?.4:.6,false)}
+    if(b4===0&&(sec===0||sec===2))cymbal(M,I(s0),sec===0?.8:1);
+    // bas
+    for(const [s,iv,l,v] of (b4===3?WALK:BASS))bass(M,I(s0+s),D(s0+s,l),root+iv,v);
+    // ackordstötar
+    if(sec!==2)[[2,.9],[7,.7],[10,.95]].forEach(([s,v])=>stab(M,I(s0+s),ch,v));
+    else [[0,.8],[6,.6]].forEach(([s,v])=>stab(M,I(s0+s),ch,v));
+    // matta
+    if(sec>0)pad(M,I(s0),D(s0,16),ch);
+    // arpeggio i C-delen
+    if(sec===2)for(let s=0;s<16;s++){const nn=[...ch,ch[2]+12,ch[1]+12,ch[0]+12,ch[1]];arp(M,I(s0+s),nn[s%8]+12,s%2?.6:.9,s%2?.45:-.45)}
+    // melodi
+    if(sec===1||sec===3){
+      const ph=(b4<2?(sec===3?P3:P1):P2),off=b4%2?16:0;
+      for(const [s,m,l] of ph)if(s>=off&&s<off+16)lead(M,I(s0+s-off),D(s0+s-off,l),m,1);
+    }
+  }
+  delay(M,3*S,.38,.55);reverb(M,.9,.82);
+  return finish(M,loopN,.85);
+}
+
+/* ---------- ljudeffekter ---------- */
+function squeal(sr){ // däckskrik, sömlös loop på 3 s
+  const N=sr*3|0,X=sr*.3|0,n=N+X,L=new Float32Array(n),f=new SVF(sr);
+  let p1=0,p2=0,p3=0,walk=0,w=0,rough=0;
+  for(let j=0;j<n;j++){
+    const t=j/sr;
+    if(j%256===0){walk+=(rnd()-.5)*.25;walk*=.97}
+    w+=(walk-w)*.0006;rough+=(nz()-rough)*.004;
+    const jit=Math.sin(TAU*17*t)*.02+Math.sin(TAU*31.7*t+1)*.012+rough*.05;
+    const fr=1150*(1+w*.18+jit);
+    p1+=fr/sr;p2+=fr*1.51/sr;p3+=fr*2.02/sr;
+    let v=Math.sin(TAU*p1)+.5*Math.sin(TAU*p2)+.3*Math.sin(TAU*p3);
+    v=Math.tanh(v*1.5)*(.7+.3*Math.sin(TAU*9.3*t)+rough*.8);
+    f.run(nz(),2700,1.4);
+    L[j]=v*.75+f.bp*.5;
+  }
+  const out=new Float32Array(N);
+  for(let j=0;j<N;j++){if(j<X){const a=j/X;out[j]=L[j]*Math.sqrt(a)+L[N+j]*Math.sqrt(1-a)}else out[j]=L[j]}
+  let p=0;for(const v of out)p=Math.max(p,Math.abs(v));
+  for(let j=0;j<N;j++)out[j]=out[j]/p*.7;
+  return [out,out.slice()];
+}
+function crash(sr,k){
+  const M=Mix(sr,1.6),n=sr*1.2|0,f=new SVF(sr),o=new Osc(sr,0),m1=new Osc(sr),m2=new Osc(sr),hold=5+k*4,fc0=4500+k*1500;let cr=0;
+  for(let j=0;j<n;j++){
+    const t=j/sr,x=nz();f.run(x,150+fc0*Math.exp(-t*5),.9);
+    if(j%hold===0)cr=nz();
+    const v=f.lp*Math.exp(-t*3.2)*1.1+o.sin(28+80*Math.exp(-t*14))*Math.exp(-t*7)+cr*Math.exp(-t*14)*.45+m1.sq(530+k*70)*m2.sq(797+k*40)*Math.exp(-t*9)*.13;
+    W(M,j,Math.tanh(v*1.2)*Math.min(1,(n-j)/(sr*.2)),C,.25,0);
+  }
+  reverb(M,.7,.75);return finish(M,0,.95);
+}
+function tick(sr){const M=Mix(sr,.4),o=new Osc(sr,0),o2=new Osc(sr,0),f=new SVF(sr);for(let j=0;j<sr*.16;j++){const t=j/sr;W(M,j,(f.run(o.sq(880),4500,.8)*Math.exp(-t*22)+o2.sin(1760)*Math.exp(-t*40)*.3),C,.2,0)}reverb(M,.5,.7);return finish(M,0,.5)}
+function go(sr){const M=Mix(sr,1),fs=[880,1320,1760],os=fs.map(()=>new Osc(sr,0)),f=new SVF(sr);for(let j=0;j<sr*.55;j++){const t=j/sr;let v=0;for(let k=0;k<3;k++)v+=os[k].sq(fs[k])*(k===2?.3:.5);W(M,j,f.run(v,5000,.8)*Math.min(1,t/.005)*Math.exp(-t*4.5),C,.3,0)}reverb(M,.6,.75);return finish(M,0,.55)}
+function jingle(sr,notes,gap,lastLen){
+  const M=Mix(sr,notes.length*gap+lastLen+1.5);
+  notes.forEach((nt,i)=>{const last=i===notes.length-1,len=Math.round((last?lastLen:gap*.9)*sr);(Array.isArray(nt)?nt:[nt]).forEach(m=>brass(M,Math.round(i*gap*sr),len,m,Array.isArray(nt)?.6:1))});
+  if(notes.length>5){const S=Math.round((notes.length-1)*gap*sr);kick(M,S,1);cymbal(M,S,1)}
+  reverb(M,.9,.82);return finish(M,0,.7);
+}
+
+return{
+  music,squeal,crash,
+  renderAll(sr){
+    const t0=Date.now();
+    const r={
+      music:music(sr),squeal:squeal(sr),crash:[crash(sr,0),crash(sr,1),crash(sr,2)],
+      tick:tick(sr),go:go(sr),
+      round:jingle(sr,[72,76,79,84],.09,.6),
+      match:jingle(sr,[67,72,76,79,76,79,[72,76,79,84]],.1,1.3),
+      none:jingle(sr,[64,60,57,52],.16,.6)
     };
-    return I;
+    r.ms=Date.now()-t0;return r;
   }
-
-  // Rendera musikslingan en gång i förväg -> spelas sedan som en sömlös loop
-  function renderLoop(){
-    if(rendering||loopBuf)return;rendering=true;
-    const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-    const sr=32000,L=Math.round(STEPS*S16*sr),T=Math.ceil(sr*1.5);
-    const oc=new OC(2,L+T,sr);
-    const out=oc.createGain();out.gain.value=.5;out.connect(oc.destination);
-    const ir=oc.createBuffer(2,sr*1.3|0,sr);for(let c=0;c<2;c++){const x=ir.getChannelData(c),n=x.length;for(let i=0;i<n;i++)x[i]=(Math.random()*2-1)*Math.pow(1-i/n,3)}
-    const v=oc.createConvolver();v.buffer=ir;const vg=oc.createGain();vg.gain.value=.3;v.connect(vg);vg.connect(out);
-    const I=kit(oc,out,v);
-    let t=0;for(let s=0;s<STEPS;s++){I.step(s,t);t+=S16*(s%2?.92:1.08)}
-    oc.startRendering().then(buf=>{
-      // Lägg efterklangen från slutet över början så att loopen blir sömlös
-      const b=ac.createBuffer(2,L,sr);
-      for(let ch=0;ch<2;ch++){const src=buf.getChannelData(ch),dst=b.getChannelData(ch);dst.set(src.subarray(0,L));for(let i=0;i<T;i++)dst[i]+=src[L+i]}
-      loopBuf=b;rendering=false;startMusic();
-    }).catch(()=>{rendering=false});
+};
+}
+/*SYNTH-END*/
+/* Uppspelning: alla ljud räknas fram i en bakgrundstråd (SynthLib) och spelas sedan som färdiga buffrar */
+const Snd=(()=>{
+  let ac=null,master,musicG,duckG,sfxG,B=null,state='idle',musicSrc=null,sqG=null,sqSrc=null,sqN=-1,sqT=0;
+  let on=ls.get('kurvan-sound')!=='off';
+  const MUSIC=.6;
+  function render(sr){
+    return new Promise((res,rej)=>{
+      const local=()=>setTimeout(()=>{try{res(SynthLib().renderAll(sr))}catch(e){rej(e)}},30);
+      try{
+        const code='const SynthLib='+SynthLib.toString()+';onmessage=e=>{const r=SynthLib().renderAll(e.data);const tr=[];(function w(o){if(o instanceof Float32Array)tr.push(o.buffer);else if(o&&typeof o==="object")for(const k in o)w(o[k])})(r);postMessage(r,tr)};';
+        const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+        const wk=new Worker(url);let done=false;
+        wk.onmessage=e=>{done=true;res(e.data);wk.terminate();URL.revokeObjectURL(url)};
+        wk.onerror=e=>{if(done)return;done=true;try{e.preventDefault()}catch(_){}wk.terminate();local()};
+        wk.postMessage(sr);
+      }catch(e){local()}
+    });
   }
-  function startMusic(){
-    if(!loopBuf||loopSrc||!ac||ac.state!=='running')return;
-    loopSrc=ac.createBufferSource();loopSrc.buffer=loopBuf;loopSrc.loop=true;
-    const g=ac.createGain();g.gain.setValueAtTime(0,ac.currentTime);g.gain.linearRampToValueAtTime(1,ac.currentTime+1.5);
-    loopSrc.connect(g);g.connect(music);loopSrc.start();
-  }
-
+  function buf(pair){const b=ac.createBuffer(2,pair[0].length,ac.sampleRate);b.getChannelData(0).set(pair[0]);b.getChannelData(1).set(pair[1]);return b}
   function init(){
     if(ac)return;
-    const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-    ac=new AC({latencyHint:'playback'});
-    const comp=ac.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=4;comp.connect(ac.destination);
-    master=ac.createGain();master.gain.value=on?1:0;master.connect(comp);
-    music=ac.createGain();music.gain.value=1;music.connect(master);
-    sfx=ac.createGain();sfx.gain.value=.9;sfx.connect(master);
-    const n=ac.sampleRate*2;noiseBuf=ac.createBuffer(1,n,ac.sampleRate);
-    const d=noiseBuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;
-    // Däckskrik: två svajande sågtandstoner + väsande brus genom ett bandpassfilter
-    sqG=ac.createGain();sqG.gain.value=0;sqG.connect(sfx);
-    const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=1500;bp.Q.value=1.6;bp.connect(sqG);
-    sqO1=ac.createOscillator();sqO1.type='sawtooth';sqO1.frequency.value=1180;
-    sqO2=ac.createOscillator();sqO2.type='sawtooth';sqO2.frequency.value=1247;
-    const lfo=ac.createOscillator();lfo.frequency.value=13;const lg=ac.createGain();lg.gain.value=55;lfo.connect(lg);lg.connect(sqO1.frequency);lg.connect(sqO2.frequency);
-    const lfo2=ac.createOscillator();lfo2.frequency.value=3.1;const lg2=ac.createGain();lg2.gain.value=70;lfo2.connect(lg2);lg2.connect(sqO1.frequency);
-    const og=ac.createGain();og.gain.value=.5;sqO1.connect(og);sqO2.connect(og);og.connect(bp);
-    const ns=ac.createBufferSource();ns.buffer=noiseBuf;ns.loop=true;
-    const nf=ac.createBiquadFilter();nf.type='bandpass';nf.frequency.value=3200;nf.Q.value=.9;
-    const ngn=ac.createGain();ngn.gain.value=.9;ns.connect(nf);nf.connect(ngn);ngn.connect(sqG);
-    [sqO1,sqO2,lfo,lfo2,ns].forEach(o=>o.start());
+    const AC=window.AudioContext||window.webkitAudioContext;if(!AC){state='unsupported';return}
+    try{ac=new AC({latencyHint:'playback'})}catch(e){ac=new AC()}
+    const lim=ac.createDynamicsCompressor();
+    lim.threshold.value=-8;lim.knee.value=6;lim.ratio.value=8;lim.attack.value=.003;lim.release.value=.25;lim.connect(ac.destination);
+    master=ac.createGain();master.gain.value=on?1:0;master.connect(lim);
+    duckG=ac.createGain();duckG.connect(master);
+    musicG=ac.createGain();musicG.gain.value=0;musicG.connect(duckG);
+    sfxG=ac.createGain();sfxG.gain.value=.9;sfxG.connect(master);
+    Snd.tap=lim; // för test/inspelning
+    ac.onstatechange=start;
+    state='loading';
+    render(ac.sampleRate).then(r=>{
+      B={music:buf(r.music),squeal:buf(r.squeal),crash:r.crash.map(buf),tick:buf(r.tick),go:buf(r.go),round:buf(r.round),match:buf(r.match),none:buf(r.none),ms:r.ms};
+      state='ready';start();
+    }).catch(()=>{state='error'});
   }
-  const live=()=>!!ac&&ac.state==='running';
-  let fx=null;const FX=()=>fx||(fx=kit(ac,sfx,null));
-
+  function start(){
+    if(!B||!ac||ac.state!=='running')return;
+    if(!musicSrc){
+      musicSrc=ac.createBufferSource();musicSrc.buffer=B.music;musicSrc.loop=true;musicSrc.connect(musicG);
+      const t=ac.currentTime;musicG.gain.setValueAtTime(0,t);musicG.gain.linearRampToValueAtTime(MUSIC,t+2);musicSrc.start(t+.05);
+    }
+    if(!sqSrc){
+      sqG=ac.createGain();sqG.gain.value=0;sqG.connect(sfxG);
+      sqSrc=ac.createBufferSource();sqSrc.buffer=B.squeal;sqSrc.loop=true;sqSrc.connect(sqG);sqSrc.start();
+    }
+  }
+  const live=()=>!!B&&!!ac&&ac.state==='running'&&!!musicSrc;
+  function play(b,opt){
+    opt=opt||{};const s=ac.createBufferSource();s.buffer=b;if(opt.rate)s.playbackRate.value=opt.rate;
+    let out=sfxG;if(opt.pan!=null&&ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=Math.max(-1,Math.min(1,opt.pan));p.connect(sfxG);out=p}
+    if(opt.gain!=null){const g=ac.createGain();g.gain.value=opt.gain;g.connect(out);out=g}
+    s.connect(out);s.start(ac.currentTime+.005);
+  }
+  function duck(depth,hold){const g=duckG.gain,t=ac.currentTime;g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.setTargetAtTime(depth,t,.02);g.setTargetAtTime(1,t+hold,.3)}
   return{
-    unlock(){init();if(!ac)return;const go=()=>{renderLoop();startMusic()};if(ac.state!=='running')ac.resume().then(go).catch(()=>{});else go()},
-    running:live,
+    tap:null,
+    init,
+    unlock(){init();if(!ac)return;if(ac.state!=='running')ac.resume().then(start).catch(()=>{});else start()},
+    status(){if(state==='unsupported')return'unsupported';if(state==='error')return'error';if(!B)return'loading';if(!ac||ac.state!=='running')return'locked';return on?'on':'off'},
+    info(){return{state,ctx:ac&&ac.state,ms:B&&B.ms,music:!!musicSrc}},
     isOn(){return on},
     toggle(){on=!on;ls.set('kurvan-sound',on?'on':'off');if(master)master.gain.setTargetAtTime(on?1:0,ac.currentTime,.05)},
-    crash(pan){
-      if(!live())return;const t=ac.currentTime,I=FX();
-      const p=ac.createStereoPanner?ac.createStereoPanner():null;const out=p||sfx;if(p){p.pan.value=Math.max(-1,Math.min(1,pan||0));p.connect(sfx)}
-      const g=I.gain(out);I.env(g,t,.9,.65);const lp=I.filt('lowpass',4500,1,g);lp.frequency.exponentialRampToValueAtTime(140,t+.55);I.noise(t,.7,lp);
-      const g2=I.gain(out);I.env(g2,t,.8,.35);const o=I.osc('sine',120,t,.4,g2);o.frequency.exponentialRampToValueAtTime(34,t+.3);
-      const g3=I.gain(out);I.env(g3,t,.12,.25);const o3=I.osc('square',520,t,.28,g3);o3.frequency.exponentialRampToValueAtTime(90,t+.25);
-    },
-    beep(f,dur){if(!live())return;const t=ac.currentTime,I=FX(),g=I.gain(sfx);I.env(g,t,.16,dur||.12);I.osc('square',f,t,dur||.12,I.filt('lowpass',4000,0,g))},
-    jingle(notes,gap){if(!live())return;const I=FX(),t0=ac.currentTime;notes.forEach((m,i)=>{const t=t0+i*(gap||.11),g=I.gain(sfx);I.env(g,t,.13,.3);I.osc('square',mf(m),t,.32,I.filt('lowpass',3500,0,g));I.osc('sawtooth',mf(m)*1.005,t,.32,I.filt('lowpass',2500,0,g))})},
-    // n = antal ormar som svänger just nu
+    crash(p){if(!live())return;play(B.crash[Math.random()*3|0],{pan:p,rate:.9+Math.random()*.2});duck(.45,.3)},
+    beep(kind){if(!live())return;play(kind==='go'?B.go:B.tick)},
+    jingle(kind){if(!live())return;const b=B[kind];if(!b)return;play(b);duck(kind==='match'?.35:.5,b.duration*.8)},
+    // n = antal ormar som svänger just nu (anropas 60 ggr/s)
     skid(n){
       if(!sqG||!live())return;
-      const lvl=n?Math.min(.16,.07+n*.03):0,t=ac.currentTime;
-      if(lvl!==sqLevel){sqG.gain.cancelScheduledValues(t);sqG.gain.setTargetAtTime(lvl,t,lvl>sqLevel?.03:.09);sqLevel=lvl}
-      if(n&&++sqTick%8===0){const f=1050+Math.random()*260+n*40;sqO1.frequency.setTargetAtTime(f,t,.1);sqO2.frequency.setTargetAtTime(f*1.055,t,.1)}
+      const t=ac.currentTime,lvl=n?Math.min(.6,.3+n*.07):0;
+      if(n!==sqN){sqG.gain.cancelScheduledValues(t);sqG.gain.setTargetAtTime(lvl,t,n>sqN?.035:.09);sqN=n}
+      if(n&&++sqT%20===0)sqSrc.playbackRate.setTargetAtTime(1+Math.min(n-1,4)*.035+(Math.random()-.5)*.06,t,.15);
     }
   };
 })();
@@ -415,7 +601,7 @@ function host(){
       p.inRound=true;p.alive=true;p.gapLeft=0;p.gapT=rand(80,220)|0;if(!p.local)p.dir=p.dir||0;
     });
     target=Math.max(10,(ps.length-1)*10);
-    phase='count';countT=150;Snd.beep(660);
+    phase='count';countT=150;Snd.beep('tick');
     banner('Gör er redo!','var(--acc)');
     renderBoard();syncAll();
   }
@@ -472,17 +658,17 @@ function host(){
     if(top&&top.score>=target&&(!second||top.score-second.score>=2)){
       phase='over';lastWin=top.name;
       banner(top.name+' vann matchen!',top.color,'Tryck Starta på en mobil för en ny match');
-      setTimeout(()=>Snd.jingle([72,76,79,84,79,84,88,91],.13),500);
+      setTimeout(()=>Snd.jingle('match'),400);
     }else{
       phase='round';waitT=190;lastWin=w?w.name:null;
-      setTimeout(()=>Snd.jingle(w?[72,76,79,84]:[67,63,60]),400);
+      setTimeout(()=>Snd.jingle(w?'round':'none'),350);
       if(w)banner(w.name+' tog rundan',w.color);else banner('Ingen överlevde!');
     }
     renderBoard();syncAll();
   }
   function update(){
     for(const p of players)if(p.local){const l=keys.has(p.local[0]),r=keys.has(p.local[1]);p.dir=(l?-1:0)+(r?1:0)}
-    if(phase==='count'){--countT;if(countT%50===0)Snd.beep(countT?660:1320,countT?.12:.3);if(countT<=0){phase='play';banner('');syncAll()}}
+    if(phase==='count'){--countT;if(countT%50===0)Snd.beep(countT?'tick':'go');if(countT<=0){phase='play';banner('');syncAll()}}
     else if(phase==='play')step();
     else if(phase==='round'){if(--waitT<=0)startRound()}
     const turning=phase==='play'?players.filter(p=>p.inRound&&p.alive&&p.dir!==0).length:0;
@@ -521,8 +707,9 @@ function host(){
   addEventListener('pointerdown',()=>Snd.unlock());
   function sndStat(){
     const el=$('sndstat');
-    if(!Snd.running()){el.textContent='Ljud: tryck OK på fjärrkontrollen (eller klicka) för att slå på';el.className='warn'}
-    else{el.textContent=Snd.isOn()?'Ljud på – M stänger av':'Ljud av – M slår på';el.className=''}
+    const st=Snd.status();
+    el.textContent={loading:'Ljud laddas…',locked:'Ljud: tryck OK på fjärrkontrollen (eller klicka) för att slå på',on:'Ljud på – M stänger av',off:'Ljud av – M slår på',error:'Ljudet kunde inte startas',unsupported:'Webbläsaren saknar ljudstöd'}[st]||'';
+    el.className=st==='locked'?'warn':'';
   }
   setInterval(sndStat,500);
   addEventListener('keydown',e=>{
@@ -541,7 +728,7 @@ function host(){
   addEventListener('keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));
   addEventListener('blur',()=>keys.clear());
 
-  renderLobby();renderBoard();wake();startPeer();Snd.unlock();sndStat();
+  renderLobby();renderBoard();wake();startPeer();Snd.init();Snd.unlock();sndStat();
 }
 
 /* =================================================================
@@ -638,6 +825,7 @@ function pad(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden){held.L.clear();held.R.clear();sendDir()}});
 }
 
+if(params.has('test'))window.Snd=Snd;
 if(mode==='host')host();else pad();
 }
 </script>
