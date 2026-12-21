@@ -30,7 +30,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Enhet: '+navigator.userAgent;b.appendChild(u)}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -100,6 +100,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
     <div id="mini"><div id="miniqr"></div><div id="minicode">Gå med:<b id="mcode">…</b></div></div>
   </aside>
   <div id="lobby">
+    <button class="swap" id="swapHost" style="right:1vw;top:1vw">Byt roll</button>
     <div>
       <div class="big">Kurvan</div>
       <p class="tag">Styr din orm med mobilen. Undvik väggar och allas linjer. Sist kvar vinner rundan.</p>
@@ -149,6 +150,29 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 #pad.dead .pb{filter:grayscale(.8) brightness(.6)}
 #lost{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px;text-align:center;font-size:20px}
 </style>
+<style>
+#role{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(16px,3vw,40px);padding:24px;text-align:center;
+  background:radial-gradient(circle at 20% 30%,#2a1d00 0,transparent 45%),radial-gradient(circle at 85% 80%,#001f2a 0,transparent 45%),var(--bg)}
+#role h1{font-size:clamp(56px,9vw,160px);font-weight:900;color:var(--acc);line-height:.9}
+#role p{color:var(--dim);font-size:clamp(16px,1.6vw,26px)}
+#role .opts{display:flex;flex-wrap:wrap;gap:clamp(14px,2vw,32px);justify-content:center;width:100%;max-width:1100px}
+#role button{flex:1 1 260px;max-width:480px;text-align:left;background:#15151f;border:3px solid #2b2b3d;border-radius:22px;padding:clamp(18px,2.4vw,36px);transition:border-color .15s,transform .15s}
+#role button:focus,#role button:hover{border-color:var(--acc);outline:none;transform:translateY(-2px)}
+#role b{display:block;font-size:clamp(24px,2.6vw,46px);font-weight:900;margin-bottom:.3em}
+#role span{color:var(--dim);font-size:clamp(14px,1.3vw,22px);line-height:1.45}
+#role svg{height:clamp(44px,4.4vw,76px);width:auto;display:block;margin-bottom:.6em;fill:var(--acc)}
+.swap{position:fixed;z-index:20;background:transparent;color:var(--dim);font-size:14px;text-decoration:underline;padding:10px 12px}
+.swap:focus{outline:2px solid var(--acc)}
+</style>
+<div id="role" class="hide">
+  <h1>Kurvan</h1>
+  <p>Vad ska den här enheten vara?</p>
+  <div class="opts">
+    <button id="rHost"><svg viewBox="0 0 64 48"><rect x="2" y="2" width="60" height="36" rx="3"/><rect x="22" y="40" width="20" height="6" rx="2"/></svg><b>Spelplan</b><span>Projektor, TV, iPad eller dator. Visar spelet och QR-koden som de andra scannar.</span></button>
+    <button id="rPad"><svg viewBox="0 0 40 64"><rect x="4" y="2" width="32" height="60" rx="6"/></svg><b>Handkontroll</b><span>Mobil. Styr din orm med vänster- och högerknappar.</span></button>
+  </div>
+</div>
+<button class="swap hide" id="swapPad" style="right:6px;top:6px">Byt roll</button>
 <div id="join" class="hide">
   <h1>Kurvan</h1>
   <p>Gå med i spelet som visas på projektorn.</p>
@@ -177,7 +201,11 @@ const params=new URLSearchParams(location.search);
 const joinParam=params.get('join');
 // Pekskärm som huvudsaklig inmatning (mobil, iPad, surfplatta) = handkontroll. Projektor/TV/dator = spelplan.
 const isPhone=(matchMedia('(pointer:coarse)').matches&&navigator.maxTouchPoints>0)||/iPhone|iPad|iPod|Android.*Mobile/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const mode=(joinParam!==null||params.has('play')||(isPhone&&!params.has('host')))?'pad':'host';
+// Roll: ?join=KOD (QR) = handkontroll, ?host = spelplan, annars sparat val, annars fråga
+let savedRole=null;try{savedRole=localStorage.getItem('kurvan-role')}catch(e){}
+const forced=joinParam!==null||params.has('play')?'pad':params.has('host')?'host':null;
+function chooseRole(r){try{localStorage.setItem('kurvan-role',r)}catch(e){}location.replace(location.pathname+(r==='host'?'':'?play'))}
+function resetRole(){try{localStorage.removeItem('kurvan-role')}catch(e){}location.replace(location.pathname+'?valj')}
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const wake=()=>{try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wake()});
@@ -829,7 +857,7 @@ function host(){
     else Snd.toggle();
     sndStat();
   }
-  addEventListener('pointerdown',e=>{if(e.button===0||e.pointerType!=='mouse')ok()});
+  addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,a'))return;if(e.button===0||e.pointerType!=='mouse')ok()});
   function sndStat(){
     const el=$('sndstat');
     const st=Snd.status();
@@ -842,7 +870,7 @@ function host(){
     const k=e.key.length===1?e.key.toLowerCase():e.key;
     if(k==='m'){Snd.unlock();Snd.toggle();sndStat()}
     keys.add(k);
-    if(k==='Enter'||k===' '||k==='Select'||e.keyCode===23){e.preventDefault();if(!e.repeat)ok()}
+    if(k==='Enter'||k===' '||k==='Select'||e.keyCode===23){if(document.activeElement&&document.activeElement.tagName==='BUTTON')return;e.preventDefault();if(!e.repeat)ok()}
     if(k==='Escape'&&phase!=='lobby')toLobby();
     if(k==='k'&&phase==='lobby'){
       const used=new Set(players.filter(p=>p.local).map(p=>p.local[2]));
@@ -974,7 +1002,18 @@ function pad(){
 }
 
 if(params.has('test'))window.Snd=Snd;
-if(mode==='host')host();else pad();
+const mode=forced||(params.has('valj')?null:savedRole);
+if(mode==='host'){host();$('swapHost').addEventListener('click',resetRole)}
+else if(mode==='pad'){pad();const sw=$('swapPad');if(!joinParam){sw.classList.remove('hide');sw.addEventListener('click',resetRole)}}
+else{
+  $('role').classList.remove('hide');
+  $('rHost').addEventListener('click',()=>chooseRole('host'));
+  $('rPad').addEventListener('click',()=>chooseRole('pad'));
+  (isPhone?$('rPad'):$('rHost')).focus();   // fjärrkontrollens OK väljer det markerade
+  addEventListener('keydown',e=>{const k=e.key;
+    if(k==='ArrowLeft'||k==='ArrowUp')$('rHost').focus();
+    if(k==='ArrowRight'||k==='ArrowDown')$('rPad').focus();});
+}
 }
 </script>
 </body>
