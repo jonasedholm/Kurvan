@@ -1009,7 +1009,9 @@ else{
   $('role').classList.remove('hide');
   $('rHost').addEventListener('click',()=>chooseRole('host'));
   $('rPad').addEventListener('click',()=>chooseRole('pad'));
-  (isPhone?$('rPad'):$('rHost')).focus();   // fjärrkontrollens OK väljer det markerade
+  // Förval: Handkontroll bara på riktiga mobiler (liten skärm eller mobil-UA). Stora skärmar som projektorn får Spelplan förvald.
+  const small=Math.min(screen.width,screen.height)<600||/iPhone|iPod|Android.*Mobile/.test(navigator.userAgent);
+  (small?$('rPad'):$('rHost')).focus();   // fjärrkontrollens OK väljer det markerade
   addEventListener('keydown',e=>{const k=e.key;
     if(k==='ArrowLeft'||k==='ArrowUp')$('rHost').focus();
     if(k==='ArrowRight'||k==='ArrowDown')$('rPad').focus();});
