@@ -147,6 +147,11 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 #pstat{font-size:22px;font-weight:700;text-shadow:0 2px 10px #000;padding:0 20px}
 #pstart{pointer-events:auto;padding:20px 48px;font-size:28px;min-width:200px}
 #pstart.is{background:#3ee65a}
+#plog{pointer-events:auto;background:transparent;color:var(--dim);text-decoration:underline;font-size:14px;padding:8px}
+#logm{position:fixed;inset:0;z-index:50;background:#000d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center}
+#logm p{color:var(--dim);max-width:340px}
+#logm .btn{width:100%;max-width:340px}
+#logm .ghost{background:#2b2b3d;color:var(--ink)}
 #pad.dead .pb{filter:grayscale(.8) brightness(.6)}
 #lost{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px;text-align:center;font-size:20px}
 </style>
@@ -186,7 +191,8 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   <div id="ctrls">
     <div class="pb" id="bL"><svg viewBox="0 0 100 100"><path d="M68 10 22 50l46 40z"/></svg></div>
     <div class="pb" id="bR"><svg viewBox="0 0 100 100"><path d="M32 10l46 40-46 40z"/></svg></div>
-    <div id="over"><div id="pstat">Ansluter…</div><button class="btn hide" id="pstart">Klar</button></div>
+    <div id="over"><div id="pstat">Ansluter…</div><button class="btn hide" id="pstart">Klar</button><button class="hide" id="plog">Hämta logg från spelplanen</button></div>
+    <div id="logm" class="hide"><b id="logt">Hämtar logg…</b><p id="logi"></p><button class="btn" id="logShare">Dela / spara loggfilen</button><button class="btn ghost" id="logCopy">Kopiera texten</button><button class="btn ghost" id="logClose">Stäng</button></div>
   </div>
 </div>
 <div id="lost" class="hide"><div id="losttxt">Tappade kontakten med spelet.</div><button class="btn" id="rebtn">Anslut igen</button></div>
@@ -536,6 +542,30 @@ function host(){
   let segs=[],S=1,dirty=[],ovFull=true;
   const own=new Uint8Array(W*H),stamp=new Int32Array(W*H);
   let players=[],nextPid=1,phase='lobby',tick=0,countT=0,waitT=0,target=10,peer=null,code='',lastWin=null;
+
+  /* ----- Logg: sparas på spelplanen och kan hämtas från en mobil ----- */
+  const VER='2026-12-21b',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
+  let logBuf=[];try{logBuf=JSON.parse(localStorage.getItem(LOGKEY)||'[]');if(!Array.isArray(logBuf))logBuf=[]}catch(e){logBuf=[]}
+  let logDirty=false,roundT0=0,roundNo=0;
+  function log(ev,data){
+    const o={ts:new Date().toISOString().slice(0,19),s:SESS,t:Math.round(performance.now()-T0),ev};
+    if(data)for(const k in data)o[k]=data[k];
+    logBuf.push(o);if(logBuf.length>LOGMAX)logBuf.splice(0,logBuf.length-LOGMAX);logDirty=true;
+  }
+  function saveLog(){ // sparas aldrig mitt i en runda (kan ge hack)
+    if(!logDirty)return;logDirty=false;
+    try{localStorage.setItem(LOGKEY,JSON.stringify(logBuf))}catch(e){logBuf.splice(0,logBuf.length>>1);try{localStorage.setItem(LOGKEY,JSON.stringify(logBuf))}catch(_){}}
+  }
+  setInterval(()=>{if(phase!=='play'&&phase!=='count')saveLog()},15000);
+  addEventListener('pagehide',saveLog);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLog()});
+  function logText(){
+    return '# Kurvan-logg, exporterad '+new Date().toISOString()+', version '+VER+', '+logBuf.length+' rader (JSON per rad)\n'+logBuf.map(o=>JSON.stringify(o)).join('\n')+'\n';
+  }
+  const oErr=window.kurvanError;window.kurvanError=m=>{try{oErr&&oErr(m)}catch(e){}log('err',{from:'spelplan',m:String(m).slice(0,300)})};
+  const med=a=>{if(!a.length)return null;const b=a.slice().sort((x,y)=>x-y);return Math.round(b[b.length>>1])};
+  function newStats(p){p.st={pk:0,lost:0,maxGap:0,rtt:[],last:0}}
+  function statOf(p){const st=p.st||{};return{name:p.name,pk:st.pk|0,lost:st.lost|0,maxGap:Math.round(st.maxGap||0),pingMed:med((st.rtt||[]).map(x=>x/2)),pingMax:st.rtt&&st.rtt.length?Math.round(Math.max(...st.rtt)/2):null}}
+  log('start',{ver:VER,ua:navigator.userAgent,scr:screen.width+'x'+screen.height,view:innerWidth+'x'+innerHeight,dpr:devicePixelRatio,cores:navigator.hardwareConcurrency||null,mem:navigator.deviceMemory||null});
   const rand=(a,b)=>a+Math.random()*(b-a);
   const KEYSETS=[['ArrowLeft','ArrowRight','Pilar'],['a','d','A/D'],['j','l','J/L']];
   const keys=new Set();
@@ -562,7 +592,7 @@ function host(){
     code=makeCode();
     peer=new Peer(PFX+code.toLowerCase());
     peer.on('open',()=>{
-      $('netstat').textContent='Online';peerUp=true;
+      $('netstat').textContent='Online';peerUp=true;log('online',{code});
       const url=location.origin+location.pathname+'?join='+code;
       $('code').textContent=code;$('mcode').textContent=code;$('url').textContent=url.replace(/^https?:\/\//,'');
       $('qr').innerHTML='';$('miniqr').innerHTML='';
@@ -578,7 +608,7 @@ function host(){
       conn.on('error',()=>onClose(conn));
     });
     peer.on('disconnected',()=>{peerUp=false;$('netstat').textContent='Återansluter…';setTimeout(()=>{try{peer.reconnect()}catch(e){}},1000)});
-    peer.on('error',e=>{
+    peer.on('error',e=>{log('peer-fel',{typ:e.type});
       if(e.type==='unavailable-id'){peer.destroy();startPeer();return}
       if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){$('netstat').textContent='Nätverksfel ('+e.type+'), försöker igen…';setTimeout(()=>{try{peer.reconnect()}catch(_){}},2000)}
     });
@@ -591,10 +621,14 @@ function host(){
       ch.onmessage=e=>{
         const p=conn.p;if(!p||typeof e.data!=='string')return;
         const a=e.data.split(',');
-        if(a[0]==='q'){const rtt=performance.now()-(+a[1]);if(rtt>=0&&rtt<5000){(p.rtt=p.rtt||[]).push([performance.now(),rtt]);if(p.rtt.length>40)p.rtt.shift()}return}
+        if(a[0]==='q'){const rtt=performance.now()-(+a[1]);if(rtt>=0&&rtt<5000){(p.rtt=p.rtt||[]).push([performance.now(),rtt]);if(p.rtt.length>40)p.rtt.shift();if(p.st&&phase==='play')p.st.rtt.push(rtt)}return}
         const seq=+a[1],d=+a[2];
         if(a[0]!=='i'||!(seq>(p.seq||0)))return;
-        p.seq=seq;p.dir=d<0?-1:d>0?1:0;
+        const now=performance.now(),st=p.st;
+        if(st&&phase==='play'){st.pk++;if(p.seq&&seq>p.seq+1)st.lost+=seq-p.seq-1;if(st.last)st.maxGap=Math.max(st.maxGap,now-st.last);st.last=now}
+        p.lastPkt=now;
+        const nd=d<0?-1:d>0?1:0;if(nd!==p.dir)p.lastChange=now;
+        p.seq=seq;p.dir=nd;
       };
       conn.fast=ch;
     }catch(e){}
@@ -613,8 +647,10 @@ function host(){
     if(m.t==='join'){
       const token=String(m.token||'').slice(0,40);
       let p=players.find(q=>q.token&&q.token===token);
-      if(!p){p=addPlayer(cleanName(m.name),token);if(!p){try{conn.send({t:'full'})}catch(e){}return}}
+      const re=!!players.find(q=>q.token&&q.token===token);
+      if(!p){p=addPlayer(cleanName(m.name),token);if(!p){try{conn.send({t:'full'})}catch(e){}log('fullt',{});return}}
       else{const n=cleanName(m.name);if(n)p.name=n}
+      log(re?'återansluten':'anslöt',{name:p.name,phase,snabbkanal:conn.fast?conn.fast.readyState:'saknas',ua:String(m.ua||'').slice(0,200),scr:String(m.scr||'').slice(0,20),ver:String(m.ver||'').slice(0,20)});
       if(p.conn&&p.conn!==conn){try{p.conn.close()}catch(e){}}
       p.conn=conn;p.connected=true;conn.p=p;p.seq=0;
       send(p,{t:'hi',name:p.name,color:p.color,cname:COLORS[p.ci][0]});
@@ -624,10 +660,13 @@ function host(){
     const p=conn.p;if(!p)return;
     if(m.t==='in'){const d=+m.d;p.dir=d<0?-1:d>0?1:0}
     else if(m.t==='ready'||m.t==='start'){p.ready=m.t==='start'?true:!!m.v;readyChanged()}
+    else if(m.t==='perr'){log('err',{from:p.name,m:String(m.m||'').slice(0,300)})}
+    else if(m.t==='getlog'){log('logg-hämtad',{av:p.name});saveLog();send(p,{t:'log',text:logText()})}
   }
   function onClose(conn){
     const p=conn.p;if(!p||p.conn!==conn)return;
     p.conn=null;p.connected=false;p.dir=0;
+    log('kopplades-från',{name:p.name,phase});
     if(phase==='lobby')players=players.filter(q=>q!==p);
     renderLobby();renderBoard();readyChanged();
   }
@@ -716,7 +755,8 @@ function host(){
     clearTimeout(autoT);players.forEach(p=>p.ready=false);
     players=players.filter(p=>p.connected);
     players.forEach(p=>p.score=0);
-    lastWin=null;
+    lastWin=null;roundNo=0;
+    log('match-start',{spelare:players.map(p=>p.name),antal:players.length});
     $('lobby').classList.add('hide');
     resize();
     startRound();
@@ -736,11 +776,14 @@ function host(){
       p.inRound=true;p.alive=true;p.gapLeft=0;p.gapT=rand(80,220)|0;if(!p.local)p.dir=p.dir||0;
     });
     target=Math.max(10,(ps.length-1)*10);
+    ps.forEach(newStats);roundT0=performance.now();roundNo++;saveLog();
+    log('runda-start',{nr:roundNo,spelare:ps.map(p=>p.name),mål:target});
     phase='count';countT=150;Snd.beep('tick');
     banner('Gör er redo!','var(--acc)');
     renderBoard();syncAll();
   }
   function toLobby(){
+    if(phase!=='lobby'&&phase!=='over')log('match-avbruten',{runda:roundNo});
     phase='lobby';$('lobby').classList.remove('hide');banner('');
     players=players.filter(p=>p.connected);players.forEach(p=>{p.score=0;p.inRound=false});
     renderLobby();syncAll();
@@ -750,12 +793,13 @@ function host(){
     for(let j=-r;j<=r;j++){const yy=cy+j;if(yy<0||yy>=H)continue;
       for(let i=-r;i<=r;i++){const xx=cx+i;if(xx<0||xx>=W||i*i+j*j>rr)continue;const k=yy*W+xx;own[k]=pid;stamp[k]=tick}}
   }
+  let hitBy=0;
   function blocked(x,y,pid){
-    if(x<0||y<0||x>=W||y>=H)return true;
+    if(x<0||y<0||x>=W||y>=H){hitBy=-1;return true}
     const k=(y|0)*W+(x|0),o=own[k];
     if(!o)return false;
     if(o===pid&&tick-stamp[k]<SELF)return false;
-    return true;
+    hitBy=o;return true;
   }
   function step(){
     tick++;
@@ -768,7 +812,7 @@ function host(){
       if(p.gapLeft>0){if(--p.gapLeft===0)p.gapT=rand(90,260)|0}
       else if(--p.gapT<=0)p.gapLeft=rand(10,15)|0;
       const d=R+.8;
-      if(blocked(p.x+Math.cos(p.a)*d,p.y+Math.sin(p.a)*d,p.pid)||blocked(p.x+Math.cos(p.a-.75)*d,p.y+Math.sin(p.a-.75)*d,p.pid)||blocked(p.x+Math.cos(p.a+.75)*d,p.y+Math.sin(p.a+.75)*d,p.pid))dead.push(p);
+      if(blocked(p.x+Math.cos(p.a)*d,p.y+Math.sin(p.a)*d,p.pid)||blocked(p.x+Math.cos(p.a-.75)*d,p.y+Math.sin(p.a-.75)*d,p.pid)||blocked(p.x+Math.cos(p.a+.75)*d,p.y+Math.sin(p.a+.75)*d,p.pid)){dead.push(p);p.cause=hitBy}
     }
     for(const p of live){
       if(dead.includes(p)||p.gapLeft>0)continue;
@@ -780,16 +824,23 @@ function host(){
       const survivors=live.filter(p=>p.alive);
       dead.forEach(()=>survivors.forEach(s=>s.score++));
       dead.forEach(p=>{send(p,{t:'die'});Snd.crash(p.x/W*2-1)});
+      const now=performance.now();
+      dead.forEach(p=>{const by=p.cause===-1?'vägg':p.cause===p.pid?'sig själv':((players.find(q=>q.pid===p.cause)||{}).name||'?');
+        const v=pingOf(p);
+        log('död',{name:p.name,mot:by,sek:+(tick/60).toFixed(1),svängde:p.dir,senastePaketMs:p.lastPkt?Math.round(now-p.lastPkt):null,senasteÄndringMs:p.lastChange?Math.round(now-p.lastChange):null,ping:v?v.med:null,pingMax:v?v.max:null,x:Math.round(p.x),y:Math.round(p.y)})});
       renderBoard();syncAll();
       const n=players.filter(p=>p.inRound).length;
       if((n>1&&survivors.length<=1)||survivors.length===0)endRound(survivors[0]);
     }
   }
   function endRound(w){
+    const hs=hitches.filter(h=>h[0]>=roundT0);
+    log('runda-slut',{nr:roundNo,vinnare:w?w.name:null,sek:+((performance.now()-roundT0)/1000).toFixed(1),projektorHack:hs.length,längstaHackMs:hs.length?Math.round(Math.max(...hs.map(h=>h[1]))):0,
+      spelare:players.filter(p=>p.inRound&&!p.local).map(statOf),poäng:players.filter(p=>p.inRound).map(p=>p.name+':'+p.score).join(' ')});
     const ranked=players.filter(p=>p.inRound||p.connected).sort((a,b)=>b.score-a.score);
     const top=ranked[0],second=ranked[1];
     if(top&&top.score>=target&&(!second||top.score-second.score>=2)){
-      phase='over';lastWin=top.name;
+      phase='over';lastWin=top.name;log('match-slut',{vinnare:top.name,rundor:roundNo});
       players.forEach(p=>p.ready=false);
       banner(top.name+' vann matchen!',top.color,'Tryck Klar på mobilerna för en ny match – eller OK');
       setTimeout(()=>Snd.jingle('match'),400);
@@ -833,7 +884,7 @@ function host(){
   let last=performance.now(),acc=0,hitches=[],peerUp=false;
   function frame(now){
     const dt=now-last;
-    if(dt>50&&(phase==='play'||phase==='count'))hitches.push([now,dt]);
+    if(dt>50&&(phase==='play'||phase==='count')){hitches.push([now,dt]);if(dt>150)log('hack',{ms:Math.round(dt),phase})}
     acc+=Math.min(120,dt);last=now;
     while(acc>=1000/60){update();acc-=1000/60}
     draw();requestAnimationFrame(frame);
@@ -853,8 +904,8 @@ function host(){
   function ok(){
     const now=performance.now();if(now-lastOk<350)return;lastOk=now;
     if(phase==='lobby'||phase==='over'){Snd.unlock();startMatch()}
-    else if(Snd.status()==='locked')Snd.unlock();      // ljudet var blockerat av webbläsaren: lås upp, stäng inte av
-    else Snd.toggle();
+    else if(Snd.status()==='locked'){Snd.unlock();log('ljud',{till:'upplåst'})}      // ljudet var blockerat av webbläsaren: lås upp, stäng inte av
+    else{Snd.toggle();log('ljud',{till:Snd.isOn()?'på':'av'})}
     sndStat();
   }
   addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,a'))return;if(e.button===0||e.pointerType!=='mouse')ok()});
@@ -869,6 +920,7 @@ function host(){
   addEventListener('keydown',e=>{
     const k=e.key.length===1?e.key.toLowerCase():e.key;
     if(k==='m'){Snd.unlock();Snd.toggle();sndStat()}
+    if(k==='l'&&(phase==='lobby'||phase==='over')){saveLog();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([logText()],{type:'text/plain'}));a.download='kurvan-logg.txt';document.body.append(a);a.click();a.remove()}
     keys.add(k);
     if(k==='Enter'||k===' '||k==='Select'||e.keyCode===23){if(document.activeElement&&document.activeElement.tagName==='BUTTON')return;e.preventDefault();if(!e.repeat)ok()}
     if(k==='Escape'&&phase!=='lobby')toLobby();
@@ -924,7 +976,7 @@ function pad(){
     peer.on('open',()=>{
       conn=peer.connect(PFX+code.toLowerCase(),{reliable:true});
       const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är projektorns sida öppen?')},12000);
-      conn.on('open',()=>{clearTimeout(to);conn.send({t:'join',name,token});
+      conn.on('open',()=>{clearTimeout(to);conn.send({t:'join',name,token,ua:navigator.userAgent,scr:screen.width+'x'+screen.height,ver:'2026-12-21b'});flushErr();
         try{const pc=conn.peerConnection;if(pc){fast=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0});
           const f=fast;f.onmessage=e=>{if(typeof e.data==='string'&&e.data[0]==='p')try{f.send('q'+e.data.slice(1))}catch(_){}}}}catch(e){fast=null}
       });
@@ -948,7 +1000,29 @@ function pad(){
     }
     if(m.t==='die'){try{navigator.vibrate&&navigator.vibrate([180,60,180])}catch(e){}}
     if(m.t==='st'){state=m;renderState()}
+    if(m.t==='log'){gotLog(String(m.text||''))}
   }
+  // Fel på mobilen skickas till spelplanens logg
+  const errQ=[];const oErr=window.kurvanError;
+  window.kurvanError=msg=>{try{oErr&&oErr(msg)}catch(e){}errQ.push(String(msg).slice(0,300));flushErr()};
+  function flushErr(){try{while(errQ.length&&conn&&conn.open)conn.send({t:'perr',m:errQ.shift()})}catch(e){}}
+  // Hämta loggen från spelplanen och dela den som fil
+  let logTxt='';
+  function stamp(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+'-'+z(d.getHours())+z(d.getMinutes())}
+  $('plog').addEventListener('click',()=>{logTxt='';$('logt').textContent='Hämtar logg…';$('logi').textContent='';$('logm').classList.remove('hide');try{conn.send({t:'getlog'})}catch(e){$('logt').textContent='Kunde inte nå spelplanen'}});
+  function gotLog(t){logTxt=t;const n=t.split('\n').length-2;$('logt').textContent='Loggen är hämtad';$('logi').textContent=n+' rader. Dela filen (t.ex. till Claude-appen eller Filer) eller kopiera texten och klistra in den i chatten.'}
+  $('logShare').addEventListener('click',async()=>{
+    if(!logTxt)return;const fn='kurvan-logg-'+stamp()+'.txt';
+    try{const f=new File([logTxt],fn,{type:'text/plain'});
+      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Kurvan-logg'});return}}catch(e){if(e&&e.name==='AbortError')return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([logTxt],{type:'text/plain'}));a.download=fn;document.body.append(a);a.click();a.remove();
+  });
+  $('logCopy').addEventListener('click',async()=>{
+    if(!logTxt)return;
+    try{await navigator.clipboard.writeText(logTxt);$('logi').textContent='Texten är kopierad. Klistra in den i chatten.'}
+    catch(e){const ta=document.createElement('textarea');ta.value=logTxt;document.body.append(ta);ta.select();try{document.execCommand('copy');$('logi').textContent='Texten är kopierad.'}catch(_){$('logi').textContent='Kunde inte kopiera, använd Dela i stället.'}ta.remove()}
+  });
+  $('logClose').addEventListener('click',()=>$('logm').classList.add('hide'));
   // Blanda spelarfärgen med bakgrunden (ersätter CSS color-mix, som iOS 15 saknar)
   function mix(hex,a){const c=[1,3,5].map(i=>parseInt(hex.substr(i,2),16)),b=[0x15,0x15,0x1f];return 'rgb('+c.map((v,i)=>Math.round(v*a+b[i]*(1-a))).join(',')+')'}
   function renderState(){
@@ -956,6 +1030,7 @@ function pad(){
     $('pscore').textContent=s.score|0;
     $('pad').classList.toggle('dead',(s.ph==='play'||s.ph==='round')&&!s.alive);
     b.classList.toggle('hide',!(s.ph==='lobby'||s.ph==='over'));
+    $('plog').classList.toggle('hide',!(s.ph==='lobby'||s.ph==='over'));
     b.textContent=s.ready?'Klar ✓':'Klar';b.classList.toggle('is',!!s.ready);
     const wait=s.tot?((s.ready?'Väntar på de andra':'Tryck Klar när du är redo')+' ('+(s.rd|0)+' av '+(s.tot|0)+' klara)'):'';
     const w=s.win?String(s.win):'';
@@ -968,7 +1043,7 @@ function pad(){
   }
   // Stoppa dubbeltryck-zoom och nyp-zoom (iOS ignorerar user-scalable=no)
   document.body.classList.add('padmode');
-  const noZoom=e=>{if(e.target.closest&&e.target.closest('input'))return;if(e.cancelable)e.preventDefault()};
+  const noZoom=e=>{if(e.target.closest&&e.target.closest('input,#plog,#logm'))return;if(e.cancelable)e.preventDefault()};
   ['touchstart','touchend','touchmove'].forEach(ev=>$('pad').addEventListener(ev,noZoom,{passive:false}));
   ['gesturestart','gesturechange','dblclick'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
   // Startknappen via pointerup, eftersom click blockeras av touch-hanteringen ovan
