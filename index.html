@@ -47,7 +47,9 @@ input{font:inherit;font-size:20px}
 #cwrap{position:relative}
 #cv,#ov{display:block}
 #cv{background:#07070c}
-#ov{position:absolute;left:0;top:0;pointer-events:none}
+#ov{position:absolute;left:0;top:0;pointer-events:none;visibility:hidden}
+#heads{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+.hd{position:absolute;left:0;top:0;border-radius:50%;will-change:transform}
 #banner{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-weight:900;font-size:clamp(28px,4.6vw,90px);text-shadow:0 4px 30px #000,0 0 8px #000;pointer-events:none;line-height:1.1;padding:0 4vw}
 #banner small{display:block;font-size:.38em;font-weight:500;color:var(--ink);margin-top:.6em}
 #side{width:clamp(220px,21vw,420px);background:var(--panel);padding:2vw 1.6vw;display:flex;flex-direction:column;gap:1.2vw}
@@ -92,7 +94,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 @keyframes pop{from{transform:scale(.6);opacity:0}}
 </style>
 <div id="host" class="hide">
-  <div id="stage"><div id="cwrap"><canvas id="cv"></canvas><canvas id="ov"></canvas></div><div id="banner"></div></div>
+  <div id="stage"><div id="cwrap"><canvas id="cv"></canvas><canvas id="ov"></canvas><div id="heads"></div></div><div id="banner"></div></div>
   <aside id="side">
     <h1>Kurvan</h1>
     <div id="goal"></div>
@@ -539,7 +541,8 @@ function host(){
   const cv=$('cv'),ov=$('ov');
   const mk=(c,a)=>{try{return c.getContext('2d',{alpha:a,desynchronized:true})}catch(e){return c.getContext('2d')}};
   const ctx=mk(cv,false),octx=mk(ov,true);
-  let segs=[],S=1,dirty=[],ovFull=true;
+  // Q = högsta upplösning (devicePixelRatio) som spelplanen ritas i. Sänks automatiskt om projektorn inte hinner med.
+  let segs=[],S=1,CS=1,dirty=[],ovFull=true,Q=+(ls.get('kurvan-q')||2)||2,needResize=false;
   const own=new Uint8Array(W*H),stamp=new Int32Array(W*H);
   let players=[],nextPid=1,phase='lobby',tick=0,countT=0,waitT=0,target=10,peer=null,code='',lastWin=null;
 
@@ -572,9 +575,10 @@ function host(){
 
   function resize(){
     const st=$('stage').getBoundingClientRect(),pad=parseFloat(getComputedStyle($('stage')).paddingLeft)*2;
-    const aw=st.width-pad,ah=st.height-pad,w=Math.min(aw,ah*W/H),h=w*H/W,d=Math.min(devicePixelRatio||1,2);
+    const aw=st.width-pad,ah=st.height-pad,w=Math.min(aw,ah*W/H),h=w*H/W,d=Math.min(devicePixelRatio||1,Q);
     for(const c of [cv,ov]){c.style.width=w+'px';c.style.height=h+'px';c.width=Math.round(w*d);c.height=Math.round(h*d)}
-    S=cv.width/W;repaint();ovFull=true;
+    S=cv.width/W;CS=w/W;repaint();ovFull=true;
+    const hs=Math.max(4,(R+.9)*2*CS);for(const el of $('heads').children){el.style.width=el.style.height=hs+'px'}
   }
   function clearField(){
     ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#07070c';ctx.fillRect(0,0,cv.width,cv.height);
@@ -707,8 +711,8 @@ function host(){
   function showPing(){
     for(const el of document.querySelectorAll('.pg')){
       const p=players.find(q=>q.pid===+el.dataset.pid);if(!p||p.local){el.textContent='';continue}
-      const v=pingOf(p);el.textContent=v?v.med+' ms':'';el.classList.toggle('bad',!!v&&v.max>60);
-      el.title=v?'median '+v.med+' ms, max '+v.max+' ms':'';
+      const v=pingOf(p),t=v?v.med+' ms':'',bad=!!v&&v.max>60;
+      if(el.textContent!==t)el.textContent=t;if(el.classList.contains('bad')!==bad)el.classList.toggle('bad',bad);
     }
   }
   setInterval(()=>{
@@ -776,6 +780,7 @@ function host(){
       p.inRound=true;p.alive=true;p.gapLeft=0;p.gapT=rand(80,220)|0;if(!p.local)p.dir=p.dir||0;
     });
     target=Math.max(10,(ps.length-1)*10);
+    if(needResize){needResize=false;resize()}
     ps.forEach(newStats);roundT0=performance.now();roundNo++;saveLog();
     log('runda-start',{nr:roundNo,spelare:ps.map(p=>p.name),mål:target});
     phase='count';countT=150;Snd.beep('tick');
@@ -834,7 +839,8 @@ function host(){
     }
   }
   function endRound(w){
-    const hs=hitches.filter(h=>h[0]>=roundT0);
+    const hs=hitches.filter(h=>h[0]>=roundT0),sec=(performance.now()-roundT0)/1000;
+    if(sec>5&&hs.length/sec>1&&Q>1){const old=Q;Q=Q>1.5?1.5:1;ls.set('kurvan-q',String(Q));needResize=true;log('kvalitet',{från:old,till:Q,hackPerSek:+(hs.length/sec).toFixed(1)})}
     log('runda-slut',{nr:roundNo,vinnare:w?w.name:null,sek:+((performance.now()-roundT0)/1000).toFixed(1),projektorHack:hs.length,längstaHackMs:hs.length?Math.round(Math.max(...hs.map(h=>h[1]))):0,
       spelare:players.filter(p=>p.inRound&&!p.local).map(statOf),poäng:players.filter(p=>p.inRound).map(p=>p.name+':'+p.score).join(' ')});
     const ranked=players.filter(p=>p.inRound||p.connected).sort((a,b)=>b.score-a.score);
@@ -859,28 +865,36 @@ function host(){
     const turning=phase==='play'?players.filter(p=>p.inRound&&p.alive&&p.dir!==0).length:0;
     Snd.skid(turning);
   }
+  // Ormhuvudena är små HTML-element som flyttas med transform (billigt), i stället för ett helskärmslager som ritas om varje bildruta.
+  // Overlay-canvasen används bara under nedräkningen (pilar och namn).
+  const headEls=new Map();
+  function headEl(p){
+    let el=headEls.get(p.pid);
+    if(!el){el=document.createElement('div');el.className='hd';const hs=Math.max(4,(R+.9)*2*CS);el.style.width=el.style.height=hs+'px';$('heads').append(el);headEls.set(p.pid,el)}
+    return el;
+  }
   function draw(){
-    const o=octx,count=phase==='count';
-    o.setTransform(1,0,0,1,0,0);
-    if(ovFull||count){o.clearRect(0,0,ov.width,ov.height);ovFull=count}
-    else for(const r of dirty)o.clearRect(r[0],r[1],r[2],r[2]);
-    dirty=[];
-    if(phase==='lobby')return;
-    o.setTransform(S,0,0,S,0,0);
-    const blink=count&&((countT/12|0)%2===0),hr=R+.9;
-    for(const p of players){
-      if(!p.inRound)continue;
-      if(count){
+    const count=phase==='count',o=octx;
+    if(count){
+      o.setTransform(1,0,0,1,0,0);o.clearRect(0,0,ov.width,ov.height);
+      if(ov.style.visibility!=='visible')ov.style.visibility='visible';
+      o.setTransform(S,0,0,S,0,0);
+      for(const p of players){if(!p.inRound)continue;
         o.strokeStyle=p.color;o.lineWidth=R*2;o.lineCap='round';o.globalAlpha=.5;
         o.beginPath();o.moveTo(p.x,p.y);o.lineTo(p.x+Math.cos(p.a)*34,p.y+Math.sin(p.a)*34);o.stroke();o.globalAlpha=1;
-        o.fillStyle=p.color;o.font='700 18px Rubik,sans-serif';o.textAlign='center';o.fillText(p.name,p.x,p.y-16);
-      }
-      if(!p.alive&&!count)continue;
-      o.fillStyle=blink?p.color:'#ffe14d';
-      o.beginPath();o.arc(p.x,p.y,hr,0,Math.PI*2);o.fill();
-      const sz=Math.ceil((hr*2+4)*S);dirty.push([Math.floor((p.x-hr-2)*S),Math.floor((p.y-hr-2)*S),sz]);
+        o.fillStyle=p.color;o.font='700 18px Rubik,sans-serif';o.textAlign='center';o.fillText(p.name,p.x,p.y-16);}
+    }else if(ov.style.visibility==='visible'){ov.style.visibility='hidden';o.setTransform(1,0,0,1,0,0);o.clearRect(0,0,ov.width,ov.height)}
+    const blink=count&&((countT/12|0)%2===0),hs=(R+.9)*CS;
+    for(const p of players){
+      const show=phase!=='lobby'&&p.inRound&&(p.alive||count);
+      const el=show||headEls.has(p.pid)?headEl(p):null;if(!el)continue;
+      if(!show){if(el.style.display!=='none')el.style.display='none';continue}
+      if(el.style.display==='none')el.style.display='';
+      const bg=blink?p.color:'#ffe14d';if(el._bg!==bg){el.style.background=bg;el._bg=bg}
+      el.style.transform='translate('+(p.x*CS-hs).toFixed(1)+'px,'+(p.y*CS-hs).toFixed(1)+'px)';
     }
   }
+
   let last=performance.now(),acc=0,hitches=[],peerUp=false;
   function frame(now){
     const dt=now-last;
@@ -894,8 +908,8 @@ function host(){
   setInterval(()=>{
     const now=performance.now();hitches=hitches.filter(h=>now-h[0]<60000);
     const el=$('netstat');if(!peerUp)return;
-    if(!hitches.length)el.textContent='Online · projektorn: jämn bild';
-    else el.textContent='Online · projektorn hackade '+hitches.length+' ggr senaste minuten (längst '+Math.round(Math.max(...hitches.map(h=>h[1])))+' ms)';
+    const t=!hitches.length?'Online · projektorn: jämn bild':'Online · projektorn hackade '+hitches.length+' ggr senaste minuten (längst '+Math.round(Math.max(...hitches.map(h=>h[1])))+' ms)';
+    if(el.textContent!==t)el.textContent=t;
   },1000);
 
   /* ----- tangentbord: fjärrkontroll + testspelare ----- */
@@ -913,8 +927,8 @@ function host(){
     const el=$('sndstat');
     const st=Snd.status();
     const lob=phase==='lobby'||phase==='over';
-    el.textContent={loading:'Ljud laddas…',locked:lob?'Ljudet startar när ni trycker OK':'Tryck OK för att starta ljudet',on:lob?'Ljud på':'Ljud på – OK stänger av',off:lob?'Ljud av – slå på med OK under spelet':'Ljud av – OK slår på',error:'Ljudet kunde inte startas',unsupported:'Webbläsaren saknar ljudstöd'}[st]||'';
-    el.className=st==='locked'?'warn':'';
+    const txt={loading:'Ljud laddas…',locked:lob?'Ljudet startar när ni trycker OK':'Tryck OK för att starta ljudet',on:lob?'Ljud på':'Ljud på – OK stänger av',off:lob?'Ljud av – slå på med OK under spelet':'Ljud av – OK slår på',error:'Ljudet kunde inte startas',unsupported:'Webbläsaren saknar ljudstöd'}[st]||'';
+    if(el.textContent!==txt)el.textContent=txt;const cn=st==='locked'?'warn':'';if(el.className!==cn)el.className=cn;
   }
   setInterval(sndStat,500);
   addEventListener('keydown',e=>{
