@@ -212,6 +212,16 @@ const isPhone=(matchMedia('(pointer:coarse)').matches&&navigator.maxTouchPoints>
 // Roll: ?join=KOD (QR) = handkontroll, ?host = spelplan, annars sparat val, annars fråga
 let savedRole=null;try{savedRole=localStorage.getItem('kurvan-role')}catch(e){}
 const forced=joinParam!==null||params.has('play')?'pad':params.has('host')?'host':null;
+// ICE-servrar (STUN/TURN). Standard: Googles STUN + PeerJS gratis-TURN. Finns turn.json i repot läggs de servrarna till
+// (t.ex. Metered Open Relay, som fungerar via port 443 och därför även på mobildata).
+const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}];
+let iceExtra=0;
+const iceReady=(location.protocol==='file:'?Promise.resolve(null):Promise.race([
+  fetch('turn.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null),
+  new Promise(r=>setTimeout(()=>r(null),2500))
+])).then(j=>{const a=Array.isArray(j)?j:(j&&Array.isArray(j.iceServers)?j.iceServers:[]);
+  const ok=a.filter(x=>x&&x.urls);ICE.push(...ok);iceExtra=ok.length;return ICE});
+const peerOpts=()=>({config:{iceServers:ICE}});
 function chooseRole(r){try{localStorage.setItem('kurvan-role',r)}catch(e){}location.replace(location.pathname+(r==='host'?'':'?play'))}
 function resetRole(){try{localStorage.removeItem('kurvan-role')}catch(e){}location.replace(location.pathname+'?valj')}
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
@@ -594,7 +604,7 @@ function host(){
   function startPeer(){
     if(typeof Peer==='undefined'){$('netstat').textContent='Kunde inte ladda PeerJS. Kontrollera internetanslutningen.';return}
     code=makeCode();
-    peer=new Peer(PFX+code.toLowerCase());
+    peer=new Peer(PFX+code.toLowerCase(),peerOpts());
     peer.on('open',()=>{
       $('netstat').textContent='Online';peerUp=true;log('online',{code});
       const url=location.origin+location.pathname+'?join='+code;
@@ -948,7 +958,7 @@ function host(){
   addEventListener('blur',()=>keys.clear());
 
   if(params.has('test'))window.__host={get players(){return players},get phase(){return phase}};
-  renderLobby();renderBoard();wake();startPeer();Snd.init();Snd.unlock();sndStat();
+  renderLobby();renderBoard();wake();iceReady.then(()=>{log('ice',{extraTurn:iceExtra});startPeer()});Snd.init();Snd.unlock();sndStat();
 }
 
 /* =================================================================
@@ -981,15 +991,16 @@ function pad(){
     if(!$('pad').classList.contains('hide')){$('losttxt').textContent=msg;$('lost').classList.remove('hide')}
     else $('jerr').textContent=msg;
   }
-  function connect(){
+  function connect(){iceReady.then(connect2)}
+  function connect2(){
     if(typeof Peer==='undefined'){fail('Kunde inte ladda PeerJS. Kolla internet.');return}
     if(typeof RTCPeerConnection==='undefined'){fail('Den här webbläsaren har WebRTC avstängt, så den kan inte ansluta. På iPhone/iPad: kontrollera att Låst läge (Lockdown Mode) är avstängt för Safari, och använd Safari.');return}
     try{if(conn)conn.close();if(peer)peer.destroy()}catch(e){}
     fast=null;
-    peer=new Peer();
+    peer=new Peer(undefined,peerOpts());
     peer.on('open',()=>{
       conn=peer.connect(PFX+code.toLowerCase(),{reliable:true});
-      const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är projektorns sida öppen?')},12000);
+      const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är projektorns sida öppen? Är du på mobildata: prova att ansluta till samma wifi som projektorn.')},12000);
       conn.on('open',()=>{clearTimeout(to);conn.send({t:'join',name,token,ua:navigator.userAgent,scr:screen.width+'x'+screen.height,ver:'2026-12-21b'});flushErr();
         try{const pc=conn.peerConnection;if(pc){fast=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0});
           const f=fast;f.onmessage=e=>{if(typeof e.data==='string'&&e.data[0]==='p')try{f.send('q'+e.data.slice(1))}catch(_){}}}}catch(e){fast=null}
