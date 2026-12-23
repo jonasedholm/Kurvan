@@ -1091,7 +1091,8 @@ function pad(){
     $('pscore').textContent=s.score|0;
     $('pad').classList.toggle('dead',(s.ph==='play'||s.ph==='round')&&!s.alive);
     b.classList.toggle('hide',!(s.ph==='lobby'||s.ph==='over'));
-    $('plog').classList.toggle('hide',!(s.ph==='lobby'||s.ph==='over'));
+    // Logg-länken visas bara för spelarnamnet Pochajontas
+    $('plog').classList.toggle('hide',!((s.ph==='lobby'||s.ph==='over')&&String(name).trim().toLowerCase()==='pochajontas'));
     b.textContent=s.ready?'Klar ✓':'Klar';b.classList.toggle('is',!!s.ready);
     const wait=s.tot?((s.ready?'Väntar på de andra':'Tryck Klar när du är redo')+' ('+(s.rd|0)+' av '+(s.tot|0)+' klara)'):'';
     const w=s.win?String(s.win):'';
