@@ -858,11 +858,12 @@ function host(){
       if(dead.includes(p))continue;
       const open=p.gapLeft>0;
       if(open&&!p.inGap){p.inGap=true;p.gapA=[p.ox,p.oy]}
-      else if(!open&&p.inGap){p.inGap=false;gaps.push({a:p.gapA,b:[p.ox,p.oy],owner:p.pid,t:tick,hit:[]})}
+      else if(!open&&p.inGap){p.inGap=false;gaps.push({a:p.gapA,b:[p.ox,p.oy],owner:p.pid,t:tick,hit:{}})}
       for(const g of gaps){
-        if(g.hit.includes(p.pid)||(g.owner===p.pid&&tick-g.t<90))continue;
+        // Samma lucka kan ge jubel flera gånger; en halv sekunds spärr hindrar att en enda genomkörning räknas dubbelt
+        if((g.hit[p.pid]&&tick-g.hit[p.pid]<30)||(g.owner===p.pid&&tick-g.t<90))continue;
         if(crosses(p.ox,p.oy,p.x,p.y,g.a[0],g.a[1],g.b[0],g.b[1])){
-          g.hit.push(p.pid);Snd.cheer(p.x/W*2-1);
+          g.hit[p.pid]=tick;Snd.cheer(p.x/W*2-1);
           const o=players.find(q=>q.pid===g.owner);log('genom-lucka',{name:p.name,svans:o?o.name:'?',egen:g.owner===p.pid,sek:+(tick/60).toFixed(1)});
         }
       }
