@@ -213,8 +213,11 @@ const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 // Spelkod i adressen: kurv.se/ABCD (kort), kurv.se/?ABCD eller gamla kurv.se/?join=ABCD
 const BASE=location.pathname.replace(/[^/]*$/,'');
-const pathCode=(location.pathname.split('/').pop()||'').match(/^[A-Za-z0-9]{4}$/);
-const qCode=location.search.match(/^\?([A-Za-z0-9]{4})$/);
+const PAGE=/\.html$/.test(location.pathname)&&!/404\.html$/.test(location.pathname)?location.pathname:BASE;
+// Bara tecken som spelkoder använder (inga I, L, O, 0, 1), så att t.ex. ?host, ?play och ?valj aldrig tolkas som en kod
+const CODE_RE=/^[A-HJKMNP-Z2-9]{4}$/i;
+const pathCode=(location.pathname.split('/').pop()||'').match(CODE_RE);
+const qCode=(location.search.slice(1).match(CODE_RE)||[null])[0]?[null,location.search.slice(1)]:null;
 const joinParam=params.get('join')!==null?params.get('join'):pathCode?pathCode[0]:qCode?qCode[1]:null;
 // Pekskärm som huvudsaklig inmatning (mobil, iPad, surfplatta) = handkontroll. Projektor/TV/dator = spelplan.
 const isPhone=(matchMedia('(pointer:coarse)').matches&&navigator.maxTouchPoints>0)||/iPhone|iPad|iPod|Android.*Mobile/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -248,8 +251,8 @@ function sha256(str){
   }
   return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
 }
-function chooseRole(r){try{localStorage.setItem('kurvan-role',r)}catch(e){}location.replace(BASE+(r==='host'?'':'?play'))}
-function resetRole(){try{localStorage.removeItem('kurvan-role')}catch(e){}location.replace(BASE+'?valj')}
+function chooseRole(r){try{localStorage.setItem('kurvan-role',r)}catch(e){}location.replace(PAGE+(r==='host'?'':'?play'))}
+function resetRole(){try{localStorage.removeItem('kurvan-role')}catch(e){}location.replace(PAGE+'?valj')}
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 // Håll skärmen vaken: Wake Lock API där det finns (iOS 16.4+, Android), annars en osynlig, tyst video i loop (äldre iPhone/iPad)
 let wakeVid=null;
