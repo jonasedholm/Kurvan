@@ -154,6 +154,11 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 #logm .btn{width:100%;max-width:340px}
 #logm .ghost{background:#2b2b3d;color:var(--ink)}
 #pad.dead .pb{filter:grayscale(.8) brightness(.6)}
+#pleave{background:#2b2b3d;color:var(--ink);font-size:14px;font-weight:700;padding:9px 12px;border-radius:10px;flex:none;margin-left:4px}
+#leavem{position:fixed;inset:0;z-index:50;background:#000d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center}
+#leavem p{color:var(--dim);max-width:340px}#leavem .btn{width:100%;max-width:340px}#leavem .ghost{background:#2b2b3d;color:var(--ink)}
+#lcode{width:100%;max-width:300px;padding:14px;border-radius:12px;border:2px solid #2b2b3d;background:#15151f;color:var(--ink);text-align:center;font-size:30px;font-weight:900;letter-spacing:.3em;text-transform:uppercase}
+#lost small{color:var(--dim);font-size:15px;max-width:320px}
 #lost{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px;text-align:center;font-size:20px}
 </style>
 <style>
@@ -188,7 +193,8 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   <div id="jerr"></div>
 </div>
 <div id="pad" class="hide">
-  <div id="bar"><div class="dot"></div><div class="who"><b id="pname"></b><span id="pcol"></span></div><div id="pscore">0</div></div>
+  <div id="bar"><div class="dot"></div><div class="who"><b id="pname"></b><span id="pcol"></span></div><div id="pscore">0</div><button id="pleave" type="button">Lämna</button></div>
+    <div id="leavem" class="hide"><b>Vill du lämna matchen?</b><p>Dina poäng försvinner. Du kan gå med igen senare.</p><button class="btn" id="leaveYes">Ja, lämna</button><button class="btn ghost" id="leaveNo">Avbryt</button></div>
   <div id="ctrls">
     <div class="pb" id="bL"><svg viewBox="0 0 100 100"><path d="M68 10 22 50l46 40z"/></svg></div>
     <div class="pb" id="bR"><svg viewBox="0 0 100 100"><path d="M32 10l46 40-46 40z"/></svg></div>
@@ -196,7 +202,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
     <div id="logm" class="hide"><b id="logt">Hämtar logg…</b><p id="logi"></p><input id="logc" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Kod" style="width:100%;max-width:340px;padding:14px 16px;border-radius:12px;border:2px solid #2b2b3d;background:#15151f;color:var(--ink)"><button class="btn" id="logGo">Hämta</button><button class="btn" id="logShare">Dela / spara loggfilen</button><button class="btn ghost" id="logCopy">Kopiera texten</button><button class="btn ghost" id="logClose">Stäng</button></div>
   </div>
 </div>
-<div id="lost" class="hide"><div id="losttxt">Tappade kontakten med spelet.</div><button class="btn" id="rebtn">Anslut igen</button></div>
+<div id="lost" class="hide"><div id="losttxt">Tappade kontakten med spelet.</div><small>Har spelplanen fått en ny kod? Skriv den här:</small><input id="lcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" placeholder="KOD"><button class="btn" id="rebtn">Anslut igen</button></div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -205,7 +211,11 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 const PFX='kurvan-spel-';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
-const joinParam=params.get('join');
+// Spelkod i adressen: kurv.se/ABCD (kort), kurv.se/?ABCD eller gamla kurv.se/?join=ABCD
+const BASE=location.pathname.replace(/[^/]*$/,'');
+const pathCode=(location.pathname.split('/').pop()||'').match(/^[A-Za-z0-9]{4}$/);
+const qCode=location.search.match(/^\?([A-Za-z0-9]{4})$/);
+const joinParam=params.get('join')!==null?params.get('join'):pathCode?pathCode[0]:qCode?qCode[1]:null;
 // Pekskärm som huvudsaklig inmatning (mobil, iPad, surfplatta) = handkontroll. Projektor/TV/dator = spelplan.
 const isPhone=(matchMedia('(pointer:coarse)').matches&&navigator.maxTouchPoints>0)||/iPhone|iPad|iPod|Android.*Mobile/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 // Roll: ?join=KOD (QR) = handkontroll, ?host = spelplan, annars sparat val, annars fråga
@@ -238,8 +248,8 @@ function sha256(str){
   }
   return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
 }
-function chooseRole(r){try{localStorage.setItem('kurvan-role',r)}catch(e){}location.replace(location.pathname+(r==='host'?'':'?play'))}
-function resetRole(){try{localStorage.removeItem('kurvan-role')}catch(e){}location.replace(location.pathname+'?valj')}
+function chooseRole(r){try{localStorage.setItem('kurvan-role',r)}catch(e){}location.replace(BASE+(r==='host'?'':'?play'))}
+function resetRole(){try{localStorage.removeItem('kurvan-role')}catch(e){}location.replace(BASE+'?valj')}
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 // Håll skärmen vaken: Wake Lock API där det finns (iOS 16.4+, Android), annars en osynlig, tyst video i loop (äldre iPhone/iPad)
 let wakeVid=null;
@@ -646,14 +656,16 @@ function host(){
   addEventListener('resize',resize);resize();
 
   /* ----- nätverk ----- */
+  let codeTry=0;
   function makeCode(){const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<4;i++)s+=A[Math.random()*A.length|0];return s}
   function startPeer(){
     if(typeof Peer==='undefined'){$('netstat').textContent='Kunde inte ladda PeerJS. Kontrollera internetanslutningen.';return}
-    code=makeCode();
+    // Behåll samma kod när sidan laddas om, så att mobilerna kommer tillbaka av sig själva
+    code=codeTry<4?(ls.get('kurvan-code')||makeCode()):makeCode();
     peer=new Peer(PFX+code.toLowerCase(),peerOpts());
     peer.on('open',()=>{
-      $('netstat').textContent='';peerUp=true;log('online',{code});
-      const url=location.origin+location.pathname+'?join='+code;
+      $('netstat').textContent='';peerUp=true;codeTry=0;ls.set('kurvan-code',code);log('online',{code});
+      const url=location.origin+BASE+code;
       $('code').textContent=code;$('mcode').textContent=code;$('url').textContent=url.replace(/^https?:\/\//,'');
       $('qr').innerHTML='';$('miniqr').innerHTML='';
       if(typeof QRCode!=='undefined'){
@@ -669,7 +681,7 @@ function host(){
     });
     peer.on('disconnected',()=>{peerUp=false;$('netstat').textContent='Återansluter…';setTimeout(()=>{try{peer.reconnect()}catch(e){}},1000)});
     peer.on('error',e=>{log('peer-fel',{typ:e.type});
-      if(e.type==='unavailable-id'){peer.destroy();startPeer();return}
+      if(e.type==='unavailable-id'){peer.destroy();codeTry++;log('kod-upptagen',{code,försök:codeTry});setTimeout(startPeer,codeTry<4?2000:0);return}
       if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){$('netstat').textContent='Nätverksfel ('+e.type+'), försöker igen…';setTimeout(()=>{try{peer.reconnect()}catch(_){}},2000)}
     });
   }
@@ -720,12 +732,27 @@ function host(){
     const p=conn.p;if(!p)return;
     if(m.t==='in'){const d=+m.d;p.dir=d<0?-1:d>0?1:0}
     else if(m.t==='ready'||m.t==='start'){p.ready=m.t==='start'?true:!!m.v;readyChanged()}
+    else if(m.t==='leave'){leavePlayer(p,conn)}
     else if(m.t==='perr'){log('err',{from:p.name,m:String(m.m||'').slice(0,300)})}
     else if(m.t==='getlog'){
       const now=performance.now();p.lt=(p.lt||[]).filter(t=>now-t<600000);
       if(p.lt.length>=5){send(p,{t:'nolog',why:'spärr'});return}
       if(sha256('kurvan-logg-2026'+String(m.k||'').slice(0,64))!==LOGHASH){p.lt.push(now);log('logg-nekad',{av:p.name});send(p,{t:'nolog'});return}
       log('logg-hämtad',{av:p.name});saveLog();send(p,{t:'log',text:logText()})}
+  }
+  // En spelare lämnar matchen: tas bort helt, ingen får poäng för det, målpoängen är oförändrad
+  function leavePlayer(p,conn){
+    log('lämnade',{name:p.name,phase,poäng:p.score});
+    players=players.filter(q=>q!==p);conn.p=null;p.conn=null;
+    const el=headEls.get(p.pid);if(el){el.remove();headEls.delete(p.pid)}
+    try{conn.close()}catch(e){}
+    renderLobby();renderBoard();syncAll();
+    if(!players.some(q=>q.connected)){if(phase!=='lobby')toLobby();return}
+    if(phase==='play'||phase==='count'){
+      const alive=players.filter(q=>q.inRound&&q.alive),n=players.filter(q=>q.inRound).length;
+      if((n>1&&alive.length<=1)||alive.length===0)endRound(alive[0]);
+    }
+    readyChanged();
   }
   function onClose(conn){
     const p=conn.p;if(!p||p.conn!==conn)return;
@@ -838,7 +865,7 @@ function host(){
       p.x=x;p.y=y;p.a=Math.atan2(H/2-y,W/2-x)+rand(-1.3,1.3);
       p.inRound=true;p.alive=true;p.gapLeft=0;p.gapT=rand(80,220)|0;if(!p.local)p.dir=p.dir||0;
     });
-    target=Math.max(10,(ps.length-1)*10);
+    if(roundNo===0)target=Math.max(10,(ps.length-1)*10);  // målpoängen räknas bara ut när matchen börjar
     if(needResize){needResize=false;resize()}
     ps.forEach(newStats);roundT0=performance.now();roundNo++;
     log('runda-start',{nr:roundNo,spelare:ps.map(p=>p.name),mål:target});
@@ -1040,9 +1067,25 @@ function pad(){
   $('cin').value=code;$('nin').value=name;
   $('jbtn').addEventListener('click',go);
   $('nin').addEventListener('keydown',e=>{if(e.key==='Enter')go()});
-  $('rebtn').addEventListener('click',()=>{$('lost').classList.add('hide');connect()});
+  // Ny kod i "tappade kontakten"-rutan: ansluter direkt när fyra tecken är inskrivna
+  function useCode(){const c=$('lcode').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(c.length===4&&c!==code){code=c;try{history.replaceState(null,'',BASE+c)}catch(e){}}
+    reN=0;clearTimeout(reT);$('losttxt').textContent='Ansluter…';connect()}
+  $('rebtn').addEventListener('click',useCode);
+  $('lcode').addEventListener('input',()=>{if($('lcode').value.replace(/[^A-Za-z0-9]/g,'').length===4)useCode()});
+  $('lcode').addEventListener('keydown',e=>{if(e.key==='Enter')useCode()});
+  // Lämna matchen
+  let left=false;
+  $('pleave').addEventListener('click',()=>$('leavem').classList.remove('hide'));
+  $('leaveNo').addEventListener('click',()=>$('leavem').classList.add('hide'));
+  $('leaveYes').addEventListener('click',()=>{
+    left=true;clearTimeout(reT);try{conn&&conn.open&&conn.send({t:'leave'})}catch(e){}
+    setTimeout(()=>{try{conn&&conn.close();peer&&peer.destroy()}catch(e){}},400);
+    $('leavem').classList.add('hide');$('pad').classList.add('hide');$('lost').classList.add('hide');
+    $('join').classList.remove('hide');$('jerr').textContent='Du har lämnat matchen. Tryck Gå med för att vara med igen.';
+  });
 
   function go(){
+    left=false;
     code=$('cin').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
     name=$('nin').value.trim().slice(0,12);
     if(code.length!==4){$('jerr').textContent='Skriv den fyrsiffriga koden från projektorn.';return}
@@ -1057,6 +1100,8 @@ function pad(){
   // Tappad kontakt: försök återansluta automatiskt (var 2:a sekund, upp till 15 gånger) innan knappen behövs
   let reT=null,reN=0;
   function lostConn(){
+    if(left)return;
+    if($('lost').classList.contains('hide'))$('lcode').value='';
     if($('pad').classList.contains('hide')){fail('Tappade kontakten med spelet.');return}
     clearTimeout(reT);
     if(reN>=15){reN=0;fail('Tappade kontakten med spelet.');return}
@@ -1154,7 +1199,7 @@ function pad(){
   }
   // Stoppa dubbeltryck-zoom och nyp-zoom (iOS ignorerar user-scalable=no)
   document.body.classList.add('padmode');
-  const noZoom=e=>{if(e.target.closest&&e.target.closest('input,#logm'))return;if(e.cancelable)e.preventDefault()};
+  const noZoom=e=>{if(e.target.closest&&e.target.closest('input,#logm,#leavem,#pleave'))return;if(e.cancelable)e.preventDefault()};
   ['touchstart','touchend','touchmove'].forEach(ev=>$('pad').addEventListener(ev,noZoom,{passive:false}));
   ['gesturestart','gesturechange','dblclick'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
   // Startknappen via pointerup, eftersom click blockeras av touch-hanteringen ovan
