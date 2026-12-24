@@ -7,8 +7,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Kurvan">
-<title>Kurvan</title>
+<meta name="apple-mobile-web-app-title" content="Kurv">
+<title>Kurv</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -96,7 +96,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 <div id="host" class="hide">
   <div id="stage"><div id="cwrap"><canvas id="cv"></canvas><canvas id="ov"></canvas><div id="heads"></div></div><div id="banner"></div></div>
   <aside id="side">
-    <h1>Kurvan</h1>
+    <h1>Kurv</h1>
     <div id="goal"></div>
     <ol id="board"></ol>
     <div id="mini"><div id="miniqr"></div><div id="minicode">Gå med:<b id="mcode">…</b></div></div>
@@ -104,7 +104,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   <div id="lobby">
     <button class="swap" id="swapHost" style="right:1vw;top:1vw">Byt roll</button>
     <div>
-      <div class="big">Kurvan</div>
+      <div class="big">Kurv</div>
       <p class="tag">Styr din orm med mobilen. Undvik väggar och allas linjer. Sist kvar vinner rundan.</p>
       <div id="qrwrap">
         <div id="qr"></div>
@@ -171,7 +171,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 .swap:focus{outline:2px solid var(--acc)}
 </style>
 <div id="role" class="hide">
-  <h1>Kurvan</h1>
+  <h1>Kurv</h1>
   <p>Vad ska den här enheten vara?</p>
   <div class="opts">
     <button id="rHost"><svg viewBox="0 0 64 48"><rect x="2" y="2" width="60" height="36" rx="3"/><rect x="22" y="40" width="20" height="6" rx="2"/></svg><b>Spelplan</b><span>Projektor, TV, iPad eller dator. Visar spelet och QR-koden som de andra scannar.</span></button>
@@ -180,7 +180,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 </div>
 <button class="swap hide" id="swapPad" style="right:6px;top:6px">Byt roll</button>
 <div id="join" class="hide">
-  <h1>Kurvan</h1>
+  <h1>Kurv</h1>
   <p>Gå med i spelet som visas på projektorn.</p>
   <div id="cbox"><label for="cin">Spelkod</label><input id="cin" maxlength="4" autocomplete="off" autocapitalize="characters" inputmode="text"></div>
   <div><label for="nin">Ditt namn</label><input id="nin" maxlength="12" autocomplete="nickname" placeholder="T.ex. Kalle"></div>
@@ -607,7 +607,7 @@ function host(){
   setInterval(()=>{if(phase!=='play'&&phase!=='count')saveLog()},15000);
   addEventListener('pagehide',saveLog);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLog()});
   function logText(){
-    return '# Kurvan-logg, exporterad '+new Date().toISOString()+', version '+VER+', '+logBuf.length+' rader (JSON per rad)\n'+logBuf.map(o=>JSON.stringify(o)).join('\n')+'\n';
+    return '# Kurv-logg, exporterad '+new Date().toISOString()+', version '+VER+', '+logBuf.length+' rader (JSON per rad)\n'+logBuf.map(o=>JSON.stringify(o)).join('\n')+'\n';
   }
   const oErr=window.kurvanError;window.kurvanError=m=>{try{oErr&&oErr(m)}catch(e){}log('err',{from:'spelplan',m:String(m).slice(0,300)})};
   const med=a=>{if(!a.length)return null;const b=a.slice().sort((x,y)=>x-y);return Math.round(b[b.length>>1])};
@@ -1101,9 +1101,9 @@ function pad(){
   $('logGo').addEventListener('click',askLog);$('logc').addEventListener('keydown',e=>{if(e.key==='Enter')askLog()});
   function gotLog(t){logTxt=t;const n=t.split('\n').length-2;showLogBtns(true);$('logt').textContent='Loggen är hämtad';$('logi').textContent=n+' rader. Dela filen eller kopiera texten och klistra in den i chatten.'}
   $('logShare').addEventListener('click',async()=>{
-    if(!logTxt)return;const fn='kurvan-logg-'+stamp()+'.txt';
+    if(!logTxt)return;const fn='kurv-logg-'+stamp()+'.txt';
     try{const f=new File([logTxt],fn,{type:'text/plain'});
-      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Kurvan-logg'});return}}catch(e){if(e&&e.name==='AbortError')return}
+      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Kurv-logg'});return}}catch(e){if(e&&e.name==='AbortError')return}
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([logTxt],{type:'text/plain'}));a.download=fn;document.body.append(a);a.click();a.remove();
   });
   $('logCopy').addEventListener('click',async()=>{
