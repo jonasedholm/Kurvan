@@ -251,7 +251,7 @@ Peer.prototype._ws=function(){
   self.stat=self.stat||{in:{},sock:0};self.stat.sock++;
   ws.onmessage=function(e){var m;try{m=JSON.parse(e.data)}catch(_){self.stat.in.trasigt=(self.stat.in.trasigt||0)+1;return}var k=m.type+(m.payload&&m.payload.connectionId==='__self'?'-eko':'');self.stat.in[k]=(self.stat.in[k]||0)+1;try{self._msg(m)}catch(err){self.stat.err=String(err&&err.message||err).slice(0,80);throw err}};
   ws.onerror=function(){if(!self.open&&!self.destroyed)self.emit('error',{type:'network'})};
-  ws.onclose=function(){clearTimeout(self._hb);if(self.destroyed||self.ws!==ws)return;self.open=false;self.disconnected=true;self.emit('disconnected')};
+  ws.onclose=function(ev){try{self.stat.closed=(self.stat.closed||'')+(ev&&ev.code)+' '}catch(e){}clearTimeout(self._hb);if(self.destroyed||self.ws!==ws)return;self.open=false;self.disconnected=true;self.emit('disconnected')};
 };
 Peer.prototype._send=function(o){if(this.ws&&this.ws.readyState===1)this.ws.send(JSON.stringify(o))};
 Peer.prototype._msg=function(m){
@@ -361,7 +361,7 @@ DataConn.prototype._cand=function(c){if(!c)return;try{var ty=(/ typ (\w+)/.exec(
 DataConn.prototype._flush=function(){var p=this.pending,pc=this.peerConnection;this.pending=[];for(var i=0;i<p.length;i++)pc.addIceCandidate(new RTCIceCandidate(p[i])).catch(function(){})};
 DataConn.prototype.diag=function(){
   function f(o){var a=[];for(var k in o)a.push(k+' '+o[k]);return a.join(', ')||'inga'}
-  return 'steg: '+this.st+', ICE: '+(this._ice||'new')+', egna vägar: '+f(this.lc)+', andras vägar: '+f(this.rc)+(this.isClient?', mobilen föreslog själv: '+(this.orig?'ja':'nej'):'');
+  return 'steg: '+this.st+', ICE: '+(this._ice||'new')+', egna vägar: '+f(this.lc)+', andras vägar: '+f(this.rc)+(this.isClient?', mobilen föreslog själv: '+(this.orig?'ja':'nej'):'')+(function(st){if(!st)return'';var a=[];for(var k in st.in)a.push(k+' '+st.in[k]);return ', server: '+st.sock+' kopplingar, mottaget '+(a.join(' ')||'inget')+(st.closed?', stängd '+st.closed:'')})(this.peerObj&&this.peerObj.stat);
 };
 DataConn.prototype._fail=function(quiet,why){if(!quiet)this.emit('error',{type:'webrtc',detail:why||this._why||'okänt'});this.close()};
 DataConn.prototype.send=function(d){if(this.dc&&this.dc.readyState==='open')this.dc.send(JSON.stringify(d))};
