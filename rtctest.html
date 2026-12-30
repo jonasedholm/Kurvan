@@ -1,0 +1,31 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Kurv test</title></head>
+<body style="font:22px sans-serif;background:#111;color:#fff;padding:30px">
+<h2>Kurv – test av TV:ns WebRTC</h2>
+<pre id="o" style="white-space:pre-wrap;font:20px monospace"></pre>
+<script>
+var o=document.getElementById('o');
+function L(s){o.textContent+=s+'\n'}
+L('Webbläsare: '+navigator.userAgent);
+var tests=[
+ ['A: standard, datakanal',{},function(pc){return pc.createDataChannel('a',{ordered:true})}],
+ ['B: utan inställningar',null,function(pc){return pc.createDataChannel('a')}],
+ ['C: STUN',{iceServers:[{urls:'stun:stun.l.google.com:19302'}]},function(pc){return pc.createDataChannel('a')}],
+ ['D: rtcpMux require + bundle',{bundlePolicy:'max-bundle',rtcpMuxPolicy:'require'},function(pc){return pc.createDataChannel('a')}],
+ ['E: negotiated id 0',{},function(pc){return pc.createDataChannel('a',{negotiated:true,id:0})}],
+ ['F: ljud istället (ingen datakanal)',{},null]
+];
+var i=0;
+function next(){
+  if(i>=tests.length){L('\nKLART – ta en bild av den här skärmen');return}
+  var t=tests[i++],pc,ch;
+  try{pc=t[1]===null?new RTCPeerConnection():new RTCPeerConnection(t[1]);}catch(e){L(t[0]+': SKAPA FEL '+e.name+' '+e.message);next();return}
+  try{if(t[2])ch=t[2](pc)}catch(e){L(t[0]+': KANAL FEL '+e.name+' '+e.message);next();return}
+  var opts=t[2]?undefined:{offerToReceiveAudio:1};
+  var p;try{p=opts?pc.createOffer(opts):pc.createOffer()}catch(e){L(t[0]+': OFFER kastade '+e.message);next();return}
+  p.then(function(of){
+    var m=(of.sdp.match(/m=application[^\r\n]*/)||of.sdp.match(/m=audio[^\r\n]*/)||['(ingen m-rad)'])[0];
+    return pc.setLocalDescription(of).then(function(){L(t[0]+': OK  ['+m+']');});
+  }).catch(function(e){L(t[0]+': FEL '+(e.name||'')+' '+(e.message||e))}).then(function(){try{pc.close()}catch(e){}setTimeout(next,300)});
+}
+if(typeof RTCPeerConnection==='undefined')L('RTCPeerConnection saknas helt');else next();
+</script></body></html>
