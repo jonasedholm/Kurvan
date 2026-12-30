@@ -1,0 +1,29 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>sigtest3</title></head><body style="font:12px monospace;background:#fff;color:#000">
+<pre id="o"></pre>
+<script>
+var o=document.getElementById('o'),t0=Date.now();
+function L(s){o.textContent+=((Date.now()-t0)/1000).toFixed(1)+' '+s+'\n'}
+function tok(){return Math.random().toString(36).slice(2)}
+function sock(name,id,onopen){
+  var ws=new WebSocket('wss://0.peerjs.com:443/peerjs?key=peerjs&id='+id+'&token='+tok()+'&version=1.5.4');
+  ws.onmessage=function(e){var d=String(e.data);L(name+' <- '+d.slice(0,90));if(/"OPEN"/.test(d)&&onopen)onopen(ws)};
+  ws.onclose=function(e){L(name+' close '+e.code)};
+  return ws;
+}
+var sdp={type:'offer',sdp:'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n'};
+var A='sigtest-a-'+tok().slice(0,6);
+sock('A',A,function(){
+  var tests=[
+   ['egen id, full OFFER',function(cb){cb('sigtest-b-'+tok().slice(0,6))},{type:'OFFER',dst:A,payload:{sdp:sdp,type:'data',connectionId:'dc_1',label:'dc_1',reliable:true,serialization:'json'}}],
+   ['server-id, full OFFER',function(cb){fetch('https://0.peerjs.com:443/peerjs/id?ts='+Date.now()+Math.random()).then(function(r){return r.text()}).then(cb)},{type:'OFFER',dst:A,payload:{sdp:sdp,type:'data',connectionId:'dc_2',label:'dc_2',reliable:true,serialization:'json'}}],
+   ['server-id, reverse utan sdp',function(cb){fetch('https://0.peerjs.com:443/peerjs/id?ts='+Date.now()+Math.random()).then(function(r){return r.text()}).then(cb)},{type:'OFFER',dst:A,payload:{type:'data',connectionId:'dc_3',reverse:true}}],
+   ['uuid-lik egen id, full OFFER',function(cb){cb('aaaaaaaa-bbbb-4ccc-8ddd-'+('000000000000'+Math.floor(Math.random()*1e12)).slice(-12))},{type:'OFFER',dst:A,payload:{sdp:sdp,type:'data',connectionId:'dc_4',label:'dc_4',reliable:true,serialization:'json'}}]
+  ];
+  var k=0;
+  (function next(){
+    if(k>=tests.length){L('KLART');return}
+    var t=tests[k++];L('--- '+t[0]);
+    t[1](function(id){L('B id '+id);sock('B',id,function(ws){setTimeout(function(){ws.send(JSON.stringify(t[2]));L('B skickade')},500);setTimeout(function(){try{ws.close()}catch(e){}next()},4000)})});
+  })();
+});
+</script></body></html>
