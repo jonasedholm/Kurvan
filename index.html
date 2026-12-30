@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30d. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30e. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -259,11 +259,21 @@ Peer.prototype._msg=function(m){
   else if(t==='ERROR'){this.emit('error',{type:'server-error'})}
   else if(t==='EXPIRE'){var hit=false;for(k in this.conns){c=this.conns[k];if(c.peer===src&&!c.open){hit=true;c._fail(true)}}if(hit)this.emit('error',{type:'peer-unavailable'})}
   else if(t==='LEAVE'){for(k in this.conns){c=this.conns[k];if(c.peer===src)c.close()}}
-  else if(t==='OFFER'){if(pl.type!=='data'||!pl.connectionId)return;c=new DataConn(this,src,pl.connectionId,false,pl);this.conns[c.id]=c;this.emit('connection',c);c._answer(pl.sdp)}
+  else if(t==='OFFER'){
+    if(pl.type!=='data'||!pl.connectionId)return;
+    if(pl.reverse){ // mobilen ber oss föreslå anslutningen (så att äldre webbläsare bara behöver läsa ett svar i sitt eget format)
+      c=new DataConn(this,src,pl.connectionId,true,pl);this.conns[c.id]=c;this.emit('connection',c);c._offer();return}
+    c=this.conns[pl.connectionId];
+    if(c&&!c.orig){c._answer(pl.sdp);return}  // svar på vår egen begäran
+    c=new DataConn(this,src,pl.connectionId,false,pl);this.conns[c.id]=c;this.emit('connection',c);c._answer(pl.sdp)}
   else if(t==='ANSWER'){c=this.conns[pl.connectionId];if(c)c._remote(pl.sdp)}
   else if(t==='CANDIDATE'){c=this.conns[pl.connectionId];if(c)c._cand(pl.candidate)}
 };
-Peer.prototype.connect=function(peerId,opts){var c=new DataConn(this,peerId,'dc_'+rid(12),true,opts||{});this.conns[c.id]=c;c._offer();return c};
+Peer.prototype.connect=function(peerId,opts){
+  // Vi ber den andra sidan (spelplanen) att föreslå anslutningen, och svarar sedan på den
+  var c=new DataConn(this,peerId,'dc_'+rid(12),false,opts||{});this.conns[c.id]=c;
+  this._send({type:'OFFER',dst:peerId,payload:{type:'data',connectionId:c.id,reverse:true,label:c.id,reliable:true,serialization:'json',metadata:c.metadata}});
+  return c};
 Peer.prototype.reconnect=function(){if(this.destroyed||this.open||(this.ws&&this.ws.readyState<2))return;this._ws()};
 Peer.prototype.destroy=function(){
   if(this.destroyed)return;this.destroyed=true;clearTimeout(this._hb);
@@ -301,7 +311,7 @@ function adaptSdp(d){
 function errText(e){return e?((e.name||'')+(e.message?': '+e.message:'')).slice(0,160):'okänt'}
 function DataConn(peer,remote,id,orig,opts){
   Emitter.call(this);var self=this;
-  this.peerObj=peer;this.peer=remote;this.id=id;this.open=false;this.closed=false;this.metadata=opts.metadata;this.pending=[];this.haveRemote=false;
+  this.peerObj=peer;this.peer=remote;this.id=id;this.orig=orig;this.open=false;this.closed=false;this.metadata=opts.metadata;this.pending=[];this.haveRemote=false;
   var pc=this.peerConnection=new RTCPeerConnection({iceServers:peer.ice});
   pc.onicecandidate=function(e){if(e.candidate)peer._send({type:'CANDIDATE',dst:remote,payload:{candidate:{candidate:e.candidate.candidate,sdpMid:e.candidate.sdpMid,sdpMLineIndex:e.candidate.sdpMLineIndex},type:'data',connectionId:id}})};
   pc.oniceconnectionstatechange=function(){var s=pc.iceConnectionState;self._ice=s;if(s==='failed'){self._fail(false,'nätverket släppte inte igenom kontakten (ICE failed)')}else if(s==='closed')self.close()};
@@ -756,7 +766,7 @@ function host(){
   let players=[],nextPid=1,phase='lobby',tick=0,countT=0,waitT=0,target=10,peer=null,code='',lastWin=null;
 
   /* ----- Logg: sparas på spelplanen och kan hämtas från en mobil ----- */
-  const VER='2026-12-30d',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
+  const VER='2026-12-30e',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
   let logBuf=[];try{logBuf=JSON.parse(localStorage.getItem(LOGKEY)||'[]');if(!Array.isArray(logBuf))logBuf=[]}catch(e){logBuf=[]}
   let logDirty=false,roundT0=0,roundNo=0;
   function log(ev,data){
