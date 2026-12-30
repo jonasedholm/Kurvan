@@ -1,0 +1,32 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>sigtest5</title></head><body style="font:12px monospace;background:#fff;color:#000">
+<pre id="o" style="white-space:pre-wrap"></pre>
+<script>
+var o=document.getElementById('o'),t0=Date.now();
+function L(s){o.textContent+=((Date.now()-t0)/1000).toFixed(1)+' '+s+'\n'}
+function tok(){return Math.random().toString(36).slice(2)}
+function sid(cb){fetch('https://0.peerjs.com:443/peerjs/id?ts='+Date.now()+Math.random()).then(function(r){return r.text()}).then(cb)}
+function cid(cb){cb('k'+tok().slice(0,13))}
+var got={};
+function sock(name,id,onopen){
+  var ws=new WebSocket('wss://0.peerjs.com:443/peerjs?key=peerjs&id='+id+'&token='+tok()+'&version=1.5.4');
+  ws.onmessage=function(e){var d=String(e.data);if(/"OPEN"/.test(d)){onopen&&onopen(ws);return}var m=JSON.parse(d);got[m.payload&&m.payload.connectionId]=1;L(name+' <- '+m.type+' '+(m.payload&&m.payload.connectionId))};
+  ws.onclose=function(e){L(name+' close '+e.code)};
+  return ws;
+}
+var A='kurvan-spel-t'+tok().slice(0,4);
+var mk=function(cb){var pc=new RTCPeerConnection();pc.createDataChannel('x');pc.createOffer().then(function(of){cb({type:of.type,sdp:of.sdp})})};
+sock('A',A,function(){
+  var T=[
+   ['serverid officiell form',sid,function(s,c){return {sdp:s,type:'data',connectionId:c,label:c,reliable:false,serialization:'binary'}}],
+   ['egen id officiell form',cid,function(s,c){return {sdp:s,type:'data',connectionId:c,label:c,reliable:false,serialization:'binary'}}],
+   ['serverid json reliable',sid,function(s,c){return {sdp:s,type:'data',connectionId:c,label:c,reliable:true,serialization:'json'}}],
+   ['serverid metadata',sid,function(s,c){return {sdp:s,type:'data',connectionId:c,label:c,reliable:false,serialization:'binary',metadata:{a:1}}}],
+   ['serverid dcr_ id',sid,function(s,c){return {sdp:s,type:'data',connectionId:'dcr_'+c.slice(3),label:'dcr_'+c.slice(3),reliable:false,serialization:'binary'}}],
+   ['egen id json reliable',cid,function(s,c){return {sdp:s,type:'data',connectionId:c,label:c,reliable:true,serialization:'json'}}]
+  ];
+  var k=0;(function next(){if(k>=T.length){L('KLART');return}var t=T[k++];L('--- '+t[0]);
+    t[1](function(id){mk(function(s){var c='dc_'+tok().slice(0,10);var ws=sock('B',id,function(ws){ws.send(JSON.stringify({type:'OFFER',payload:t[2](s,c),dst:A}))});
+      setTimeout(function(){try{ws.close()}catch(e){}next()},3500)})});
+  })();
+});
+</script></body></html>
