@@ -1,0 +1,30 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>sigtest6</title></head><body style="font:12px monospace;background:#fff;color:#000">
+<pre id="o" style="white-space:pre-wrap"></pre>
+<script>
+var o=document.getElementById('o'),t0=Date.now();
+function L(s){o.textContent+=((Date.now()-t0)/1000).toFixed(1)+' '+s+'\n'}
+function tok(){return Math.random().toString(36).slice(2)}
+function sock(name,id,onopen){
+  var ws=new WebSocket('wss://0.peerjs.com:443/peerjs?key=peerjs&id='+id+'&token='+tok()+'&version=1.5.4');
+  ws.onmessage=function(e){var d=String(e.data);if(/"OPEN"/.test(d)){onopen&&onopen(ws);return}var m=JSON.parse(d);L(name+' <- '+m.type+' '+(m.payload&&m.payload.connectionId))};
+  ws.onclose=function(e){L(name+' close '+e.code)};
+  return ws;
+}
+var mk=function(cb){var pc=new RTCPeerConnection();pc.createDataChannel('x');pc.createOffer().then(function(of){cb({type:of.type,sdp:of.sdp})})};
+var A='kurvan-spel-t'+tok().slice(0,4),B='k'+tok().slice(0,13);
+function off(ws,dst,c,s){ws.send(JSON.stringify({type:'OFFER',payload:{sdp:s,type:'data',connectionId:c,label:c,reliable:true,serialization:'json'},dst:dst}))}
+mk(function(s){
+var a=sock('A',A,function(){
+  var b=sock('B',B,function(){
+    var X='dcr_'+tok().slice(0,8),Y='dc_'+tok().slice(0,8);
+    setTimeout(function(){L('B->A OFFER '+X);off(b,A,X,s)},300);
+    setTimeout(function(){L('A->B OFFER samma '+X);off(a,B,X,s)},1500);
+    setTimeout(function(){L('A->B OFFER ny '+Y);off(a,B,Y,s)},3000);
+    setTimeout(function(){L('B->A OFFER igen '+X);off(b,A,X,s)},4500);
+    setTimeout(function(){L('A->B ANSWER '+X);a.send(JSON.stringify({type:'ANSWER',payload:{sdp:{type:'answer',sdp:s.sdp},type:'data',connectionId:X},dst:B}))},6000);
+    setTimeout(function(){L('A->B CANDIDATE '+Y);a.send(JSON.stringify({type:'CANDIDATE',payload:{candidate:{candidate:'candidate:1 1 udp 2122260223 192.168.1.5 50000 typ host generation 0',sdpMid:'0',sdpMLineIndex:0},type:'data',connectionId:Y},dst:B}))},7500);
+    setTimeout(function(){L('KLART')},9500);
+  });
+});
+});
+</script></body></html>
