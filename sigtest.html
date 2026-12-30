@@ -17,9 +17,16 @@ var A='sigtest-a-'+Math.random().toString(36).slice(2,8),B='sigtest-b-'+Math.ran
 var a=sock('A',A);
 setTimeout(function(){
   var b=sock('B',B,function(ws){
-    setTimeout(function(){L('B -> A OFFER');ws.send(JSON.stringify({type:'OFFER',dst:A,payload:{type:'data',connectionId:'dc_x',reverse:true}}))},1000);
-    setTimeout(function(){L('B -> B CANDIDATE (self)');ws.send(JSON.stringify({type:'CANDIDATE',dst:B,payload:{type:'data',connectionId:'__self',candidate:null}}))},2000);
-    setTimeout(function(){L('B -> nobody OFFER');ws.send(JSON.stringify({type:'OFFER',dst:'nobody-'+Math.random(),payload:{type:'data',connectionId:'dc_y'}}))},3000);
+    var sdp={type:'offer',sdp:'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n'};
+    var steps=[
+     ['OFFER full',{type:'OFFER',dst:A,payload:{sdp:sdp,type:'data',connectionId:'dc_1',label:'dc_1',reliable:true,serialization:'json',metadata:{n:1}}}],
+     ['CANDIDATE full',{type:'CANDIDATE',dst:A,payload:{candidate:{candidate:'candidate:1 1 udp 1 1.2.3.4 5 typ host',sdpMid:'0',sdpMLineIndex:0},type:'data',connectionId:'dc_1'}}],
+     ['ANSWER full',{type:'ANSWER',dst:A,payload:{sdp:{type:'answer',sdp:'v=0'},type:'data',connectionId:'dc_1'}}],
+     ['OFFER no sdp (reverse)',{type:'OFFER',dst:A,payload:{type:'data',connectionId:'dc_2',reverse:true}}],
+     ['CANDIDATE null',{type:'CANDIDATE',dst:A,payload:{type:'data',connectionId:'dc_3',candidate:null}}],
+     ['self CANDIDATE full',{type:'CANDIDATE',dst:B,payload:{candidate:{candidate:'candidate:1 1 udp 1 1.2.3.4 5 typ host',sdpMid:'0',sdpMLineIndex:0},type:'data',connectionId:'__self'}}]
+    ];
+    steps.forEach(function(st,k){setTimeout(function(){if(ws.readyState!==1){L('B closed, skip '+st[0]);return}L('B -> '+st[0]);ws.send(JSON.stringify(st[1]))},1000+k*1500)});
   });
 },1500);
 </script></body></html>
