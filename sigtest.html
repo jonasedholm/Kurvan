@@ -1,0 +1,25 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>sigtest</title></head><body style="font:13px monospace;background:#fff;color:#000">
+<pre id="o"></pre>
+<script>
+var o=document.getElementById('o'),t0=Date.now();
+function L(s){o.textContent+=((Date.now()-t0)/1000).toFixed(1)+' '+s+'\n'}
+var q=location.search.slice(1)||'0.peerjs.com';
+function sock(name,id,cb){
+  var url='wss://'+q+':443/peerjs?key=peerjs&id='+id+'&token=tok'+Math.random().toString(36).slice(2,8)+'&version=1.5.4';
+  var ws=new WebSocket(url);
+  ws.onopen=function(){L(name+' open');setInterval(function(){if(ws.readyState===1)ws.send('{"type":"HEARTBEAT"}')},5000);cb&&cb(ws)};
+  ws.onmessage=function(e){L(name+' <- '+String(e.data).slice(0,160))};
+  ws.onclose=function(e){L(name+' close code='+e.code+' reason='+e.reason)};
+  ws.onerror=function(){L(name+' error')};
+  return ws;
+}
+var A='sigtest-a-'+Math.random().toString(36).slice(2,8),B='sigtest-b-'+Math.random().toString(36).slice(2,8);
+var a=sock('A',A);
+setTimeout(function(){
+  var b=sock('B',B,function(ws){
+    setTimeout(function(){L('B -> A OFFER');ws.send(JSON.stringify({type:'OFFER',dst:A,payload:{type:'data',connectionId:'dc_x',reverse:true}}))},1000);
+    setTimeout(function(){L('B -> B CANDIDATE (self)');ws.send(JSON.stringify({type:'CANDIDATE',dst:B,payload:{type:'data',connectionId:'__self',candidate:null}}))},2000);
+    setTimeout(function(){L('B -> nobody OFFER');ws.send(JSON.stringify({type:'OFFER',dst:'nobody-'+Math.random(),payload:{type:'data',connectionId:'dc_y'}}))},3000);
+  });
+},1500);
+</script></body></html>
