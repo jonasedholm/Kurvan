@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30h. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30i. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -119,7 +119,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   </aside>
   <div id="lobby">
     <button class="swap" id="swapHost" style="right:1vw;top:1vw">Byt roll</button>
-    <div id="vertag">version 2026-12-30h</div>
+    <div id="vertag">version 2026-12-30i</div>
     <div>
       <div class="big">Kurv</div>
       <p class="tag">Styr din orm med mobilen. Undvik väggar och allas linjer. Sist kvar vinner rundan.</p>
@@ -276,7 +276,7 @@ Peer.prototype._msg=function(m){
 };
 Peer.prototype.connect=function(peerId,opts){
   // Vi ber den andra sidan (spelplanen) att föreslå anslutningen, och svarar sedan på den
-  var c=new DataConn(this,peerId,'dc_'+rid(12),false,opts||{});this.conns[c.id]=c;
+  var c=new DataConn(this,peerId,'dc_'+rid(12),false,opts||{});c.st='väntar på spelplanen';this.conns[c.id]=c;
   c.isClient=true;
   this._send({type:'OFFER',dst:peerId,payload:{type:'data',connectionId:c.id,reverse:true,label:c.id,reliable:true,serialization:'json',metadata:c.metadata}});
   // Svarar inte spelplanen på begäran (t.ex. en äldre version av sidan), föreslår vi anslutningen själva som förut
@@ -321,12 +321,13 @@ function DataConn(peer,remote,id,orig,opts){
   Emitter.call(this);var self=this;
   this.peerObj=peer;this.peer=remote;this.id=id;this.orig=orig;this.open=false;this.closed=false;this.metadata=opts.metadata;this.pending=[];this.haveRemote=false;
   var pc=this.peerConnection=new RTCPeerConnection({iceServers:peer.ice});
-  pc.onicecandidate=function(e){if(e.candidate)peer._send({type:'CANDIDATE',dst:remote,payload:{candidate:{candidate:e.candidate.candidate,sdpMid:e.candidate.sdpMid,sdpMLineIndex:e.candidate.sdpMLineIndex},type:'data',connectionId:id}})};
+  this.lc={};this.rc={};this.st='start';
+  pc.onicecandidate=function(e){if(e.candidate){var ty=(/ typ (\w+)/.exec(e.candidate.candidate)||[0,'?'])[1]+(/\.local /.test(e.candidate.candidate)?'-mdns':'');self.lc[ty]=(self.lc[ty]||0)+1}if(e.candidate)peer._send({type:'CANDIDATE',dst:remote,payload:{candidate:{candidate:e.candidate.candidate,sdpMid:e.candidate.sdpMid,sdpMLineIndex:e.candidate.sdpMLineIndex},type:'data',connectionId:id}})};
   pc.oniceconnectionstatechange=function(){var s=pc.iceConnectionState;self._ice=s;if(s==='failed'){self._fail(false,'nätverket släppte inte igenom kontakten (ICE failed)')}else if(s==='closed')self.close()};
   if(orig)this._wire(pc.createDataChannel(id,{ordered:true}));
   else pc.ondatachannel=function(e){if(e.channel.label===id)self._wire(e.channel)};
   // ge upp om anslutningen inte öppnats på 20 s
-  this._to=setTimeout(function(){if(!self.open)self._fail(false,'tidsgräns, ICE-läge: '+(self._ice||'inget'))},20000);
+  this._to=setTimeout(function(){if(!self.open)self._fail(false,'tidsgräns, '+self.diag())},20000);
 }
 DataConn.prototype=Object.create(Emitter.prototype);
 DataConn.prototype._wire=function(dc){
@@ -337,21 +338,25 @@ DataConn.prototype._wire=function(dc){
   if(dc.readyState==='open')setTimeout(dc.onopen,0);
 };
 DataConn.prototype._offer=function(){
-  var self=this,pc=this.peerConnection;
+  var self=this,pc=this.peerConnection;self.st='gör förslag';
   pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).then(function(){
-    self.peerObj._send({type:'OFFER',dst:self.peer,payload:{sdp:sdpOf(pc.localDescription),type:'data',connectionId:self.id,label:self.id,reliable:true,serialization:'json',metadata:self.metadata}});
+    self.st='förslag skickat';self.peerObj._send({type:'OFFER',dst:self.peer,payload:{sdp:sdpOf(pc.localDescription),type:'data',connectionId:self.id,label:self.id,reliable:true,serialization:'json',metadata:self.metadata}});
   }).catch(function(e){self._fail(false,'erbjudande: '+errText(e))});
 };
 DataConn.prototype._answer=function(sdp){
-  var self=this,pc=this.peerConnection;
+  var self=this,pc=this.peerConnection;self.st='fick förslag';
   fmtReady.then(function(){return pc.setRemoteDescription(new RTCSessionDescription(adaptSdp(sdp)))}).then(function(){self.haveRemote=true;self._flush();return pc.createAnswer()})
     .then(function(a){return pc.setLocalDescription(a)}).then(function(){
-      self.peerObj._send({type:'ANSWER',dst:self.peer,payload:{sdp:sdpOf(pc.localDescription),type:'data',connectionId:self.id}});
+      self.st='svar skickat';self.peerObj._send({type:'ANSWER',dst:self.peer,payload:{sdp:sdpOf(pc.localDescription),type:'data',connectionId:self.id}});
     }).catch(function(e){self._fail(false,'svar: '+errText(e))});
 };
-DataConn.prototype._remote=function(sdp){var self=this,pc=this.peerConnection;fmtReady.then(function(){return pc.setRemoteDescription(new RTCSessionDescription(adaptSdp(sdp)))}).then(function(){self.haveRemote=true;self._flush()}).catch(function(e){self._fail(false,'svar: '+errText(e))})};
-DataConn.prototype._cand=function(c){if(!c)return;if(!this.haveRemote){this.pending.push(c);return}this.peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(function(){})};
+DataConn.prototype._remote=function(sdp){var self=this,pc=this.peerConnection;self.st='fick svar';fmtReady.then(function(){return pc.setRemoteDescription(new RTCSessionDescription(adaptSdp(sdp)))}).then(function(){self.haveRemote=true;self._flush()}).catch(function(e){self._fail(false,'svar: '+errText(e))})};
+DataConn.prototype._cand=function(c){if(!c)return;try{var ty=(/ typ (\w+)/.exec(c.candidate)||[0,'?'])[1]+(/\.local /.test(c.candidate)?'-mdns':'');this.rc[ty]=(this.rc[ty]||0)+1}catch(e){}if(!this.haveRemote){this.pending.push(c);return}this.peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(function(){})};
 DataConn.prototype._flush=function(){var p=this.pending,pc=this.peerConnection;this.pending=[];for(var i=0;i<p.length;i++)pc.addIceCandidate(new RTCIceCandidate(p[i])).catch(function(){})};
+DataConn.prototype.diag=function(){
+  function f(o){var a=[];for(var k in o)a.push(k+' '+o[k]);return a.join(', ')||'inga'}
+  return 'steg: '+this.st+', ICE: '+(this._ice||'new')+', egna vägar: '+f(this.lc)+', andras vägar: '+f(this.rc)+(this.isClient?', mobilen föreslog själv: '+(this.orig?'ja':'nej'):'');
+};
 DataConn.prototype._fail=function(quiet,why){if(!quiet)this.emit('error',{type:'webrtc',detail:why||this._why||'okänt'});this.close()};
 DataConn.prototype.send=function(d){if(this.dc&&this.dc.readyState==='open')this.dc.send(JSON.stringify(d))};
 DataConn.prototype.close=function(){
@@ -365,6 +370,9 @@ window.Peer=window.Peer||Peer;
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){ // funktion i stället för block: äldre Safari (iOS 15) hanterar inte funktioner i block rätt
+const KVER='2026-12-30i';
+  try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{t=(t||'').trim();
+    if(/^\d{4}-\d\d-\d\d\w*$/.test(t)&&t!==KVER&&sessionStorage.getItem('kurv-upd')!==t){sessionStorage.setItem('kurv-upd',t);location.reload()}}).catch(()=>{})}catch(e){}
 const PFX='kurvan-spel-';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
@@ -774,9 +782,7 @@ function host(){
   let players=[],nextPid=1,phase='lobby',tick=0,countT=0,waitT=0,target=10,peer=null,code='',lastWin=null;
 
   /* ----- Logg: sparas på spelplanen och kan hämtas från en mobil ----- */
-  const VER='2026-12-30h',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
-  try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{t=(t||'').trim();
-    if(/^\d{4}-\d\d-\d\d\w*$/.test(t)&&t!==VER&&sessionStorage.getItem('kurv-upd')!==t){sessionStorage.setItem('kurv-upd',t);location.reload()}}).catch(()=>{})}catch(e){}
+  const VER=KVER,LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
   let logBuf=[];try{logBuf=JSON.parse(localStorage.getItem(LOGKEY)||'[]');if(!Array.isArray(logBuf))logBuf=[]}catch(e){logBuf=[]}
   let logDirty=false,roundT0=0,roundNo=0;
   function log(ev,data){
@@ -838,6 +844,8 @@ function host(){
     });
     peer.on('connection',conn=>{
       conn.on('open',()=>fastIn(conn));
+      if(conn.diag){const iv=setInterval(()=>{if(conn.open||conn.closed){clearInterval(iv);if(conn.open&&/^En mobil ansluter/.test($('netstat').textContent))$('netstat').textContent='';return}
+        $('netstat').textContent='En mobil ansluter… '+conn.diag()},500);}
       conn.on('error',e=>{const d=(e&&e.detail)||'okänt';log('anslutning-misslyckades',{detalj:d,fmt:LOCAL_FMT_INFO()});$('netstat').textContent=(conn.oldClient?'En mobil med en äldre version av Kurv försökte ansluta. Ladda om sidan på mobilen. ':'En mobil försökte ansluta men det misslyckades: ')+d+' (spelplan '+VER+')'});
       conn.on('data',m=>onMsg(conn,m));
       conn.on('close',()=>onClose(conn));
@@ -1289,7 +1297,7 @@ function pad(){
     peer=new Peer(undefined,peerOpts());
     peer.on('open',()=>{
       conn=peer.connect(PFX+code.toLowerCase(),{reliable:true});
-      const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är spelplanens sida öppen? Är du på mobildata: prova samma wifi som spelplanen.'+(lastErr?' (Detalj: '+lastErr+')':''))},12000);
+      const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är spelplanens sida öppen? Är du på mobildata: prova samma wifi som spelplanen. (Detalj: '+(lastErr||(conn.diag?conn.diag():''))+'; mobil '+KVER+')')},15000);
       conn.on('open',()=>{clearTimeout(to);conn.send({t:'join',name,token,ua:navigator.userAgent,scr:screen.width+'x'+screen.height,ver:'2026-12-21b'});flushErr();
         try{const pc=conn.peerConnection;if(pc){fast=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0});
           const f=fast;f.onmessage=e=>{if(typeof e.data==='string'&&e.data[0]==='p')try{f.send('q'+e.data.slice(1))}catch(_){}}}}catch(e){fast=null}
