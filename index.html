@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30b. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -727,7 +727,7 @@ function host(){
   let players=[],nextPid=1,phase='lobby',tick=0,countT=0,waitT=0,target=10,peer=null,code='',lastWin=null;
 
   /* ----- Logg: sparas på spelplanen och kan hämtas från en mobil ----- */
-  const VER='2026-12-21b',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
+  const VER='2026-12-30b',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
   let logBuf=[];try{logBuf=JSON.parse(localStorage.getItem(LOGKEY)||'[]');if(!Array.isArray(logBuf))logBuf=[]}catch(e){logBuf=[]}
   let logDirty=false,roundT0=0,roundNo=0;
   function log(ev,data){
