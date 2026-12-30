@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30b. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30c. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -271,16 +271,40 @@ Peer.prototype.destroy=function(){
   try{this.ws&&this.ws.close()}catch(e){}
 };
 function sdpOf(d){return d?{type:d.type,sdp:d.sdp}:null}
+// Äldre webbläsare (Chrome < ca 60, t.ex. Samsung Tizen 4) skriver datakanalen i SDP som "DTLS/SCTP 5000" + "a=sctpmap",
+// nyare som "UDP/DTLS/SCTP webrtc-datachannel" + "a=sctp-port". Vi tar reda på vilket format den här webbläsaren själv
+// använder och översätter inkommande beskrivningar till det, så att gammalt och nytt kan prata med varandra.
+var LOCAL_FMT=null;window.__kurvFmt='?';
+var fmtReady=new Promise(function(res){
+  try{var t=new RTCPeerConnection({iceServers:[]});t.createDataChannel('fmt');
+    t.createOffer().then(function(o){LOCAL_FMT=window.KURV_FORCE_FMT||(/a=sctpmap:/.test(o.sdp)?'old':'new');window.__kurvFmt=LOCAL_FMT;try{t.close()}catch(e){}res()}).catch(function(){res()});
+  }catch(e){res()}
+  setTimeout(res,1500);
+});
+function adaptSdp(d){
+  if(!d||!d.sdp)return d;var s=d.sdp;
+  if(LOCAL_FMT==='old'&&/a=sctp-port:/.test(s)){
+    var port=(s.match(/a=sctp-port:(\d+)/)||[0,'5000'])[1];
+    s=s.replace(/m=application (\d+) UDP\/DTLS\/SCTP webrtc-datachannel/,'m=application $1 DTLS/SCTP '+port)
+       .replace(/a=sctp-port:(\d+)\r?\n/,'a=sctpmap:$1 webrtc-datachannel 1024\r\n')
+       .replace(/a=max-message-size:\d+\r?\n/,'');
+  }else if(LOCAL_FMT==='new'&&/a=sctpmap:/.test(s)){
+    s=s.replace(/m=application (\d+) (UDP\/)?DTLS\/SCTP \d+/,'m=application $1 UDP/DTLS/SCTP webrtc-datachannel')
+       .replace(/a=sctpmap:(\d+) webrtc-datachannel \d+/,'a=sctp-port:$1');
+  }
+  return {type:d.type,sdp:s};
+}
+function errText(e){return e?((e.name||'')+(e.message?': '+e.message:'')).slice(0,160):'okänt'}
 function DataConn(peer,remote,id,orig,opts){
   Emitter.call(this);var self=this;
   this.peerObj=peer;this.peer=remote;this.id=id;this.open=false;this.closed=false;this.metadata=opts.metadata;this.pending=[];this.haveRemote=false;
   var pc=this.peerConnection=new RTCPeerConnection({iceServers:peer.ice});
   pc.onicecandidate=function(e){if(e.candidate)peer._send({type:'CANDIDATE',dst:remote,payload:{candidate:{candidate:e.candidate.candidate,sdpMid:e.candidate.sdpMid,sdpMLineIndex:e.candidate.sdpMLineIndex},type:'data',connectionId:id}})};
-  pc.oniceconnectionstatechange=function(){var s=pc.iceConnectionState;if(s==='failed'||s==='closed')self.close()};
+  pc.oniceconnectionstatechange=function(){var s=pc.iceConnectionState;self._ice=s;if(s==='failed'){self._fail(false,'nätverket släppte inte igenom kontakten (ICE failed)')}else if(s==='closed')self.close()};
   if(orig)this._wire(pc.createDataChannel(id,{ordered:true}));
   else pc.ondatachannel=function(e){if(e.channel.label===id)self._wire(e.channel)};
   // ge upp om anslutningen inte öppnats på 20 s
-  this._to=setTimeout(function(){if(!self.open)self._fail()},20000);
+  this._to=setTimeout(function(){if(!self.open)self._fail(false,'tidsgräns, ICE-läge: '+(self._ice||'inget'))},20000);
 }
 DataConn.prototype=Object.create(Emitter.prototype);
 DataConn.prototype._wire=function(dc){
@@ -294,19 +318,19 @@ DataConn.prototype._offer=function(){
   var self=this,pc=this.peerConnection;
   pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).then(function(){
     self.peerObj._send({type:'OFFER',dst:self.peer,payload:{sdp:sdpOf(pc.localDescription),type:'data',connectionId:self.id,label:self.id,reliable:true,serialization:'json',metadata:self.metadata}});
-  }).catch(function(){self._fail()});
+  }).catch(function(e){self._fail(false,'erbjudande: '+errText(e))});
 };
 DataConn.prototype._answer=function(sdp){
   var self=this,pc=this.peerConnection;
-  pc.setRemoteDescription(new RTCSessionDescription(sdp)).then(function(){self.haveRemote=true;self._flush();return pc.createAnswer()})
+  fmtReady.then(function(){return pc.setRemoteDescription(new RTCSessionDescription(adaptSdp(sdp)))}).then(function(){self.haveRemote=true;self._flush();return pc.createAnswer()})
     .then(function(a){return pc.setLocalDescription(a)}).then(function(){
       self.peerObj._send({type:'ANSWER',dst:self.peer,payload:{sdp:sdpOf(pc.localDescription),type:'data',connectionId:self.id}});
-    }).catch(function(){self._fail()});
+    }).catch(function(e){self._fail(false,'svar: '+errText(e))});
 };
-DataConn.prototype._remote=function(sdp){var self=this;this.peerConnection.setRemoteDescription(new RTCSessionDescription(sdp)).then(function(){self.haveRemote=true;self._flush()}).catch(function(){self._fail()})};
+DataConn.prototype._remote=function(sdp){var self=this,pc=this.peerConnection;fmtReady.then(function(){return pc.setRemoteDescription(new RTCSessionDescription(adaptSdp(sdp)))}).then(function(){self.haveRemote=true;self._flush()}).catch(function(e){self._fail(false,'svar: '+errText(e))})};
 DataConn.prototype._cand=function(c){if(!c)return;if(!this.haveRemote){this.pending.push(c);return}this.peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(function(){})};
 DataConn.prototype._flush=function(){var p=this.pending,pc=this.peerConnection;this.pending=[];for(var i=0;i<p.length;i++)pc.addIceCandidate(new RTCIceCandidate(p[i])).catch(function(){})};
-DataConn.prototype._fail=function(quiet){if(!quiet)this.emit('error',{type:'webrtc'});this.close()};
+DataConn.prototype._fail=function(quiet,why){if(!quiet)this.emit('error',{type:'webrtc',detail:why||this._why||'okänt'});this.close()};
 DataConn.prototype.send=function(d){if(this.dc&&this.dc.readyState==='open')this.dc.send(JSON.stringify(d))};
 DataConn.prototype.close=function(){
   if(this.closed)return;this.closed=true;this.open=false;clearTimeout(this._to);
@@ -362,6 +386,7 @@ function sha256(str){
   }
   return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
 }
+function LOCAL_FMT_INFO(){try{return window.__kurvFmt||'?'}catch(e){return '?'}}
 function chooseRole(r){try{localStorage.setItem('kurvan-role',r)}catch(e){}location.replace(PAGE+(r==='host'?'':'?play'))}
 function resetRole(){try{localStorage.removeItem('kurvan-role')}catch(e){}location.replace(PAGE+'?valj')}
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
@@ -727,7 +752,7 @@ function host(){
   let players=[],nextPid=1,phase='lobby',tick=0,countT=0,waitT=0,target=10,peer=null,code='',lastWin=null;
 
   /* ----- Logg: sparas på spelplanen och kan hämtas från en mobil ----- */
-  const VER='2026-12-30b',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
+  const VER='2026-12-30c',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
   let logBuf=[];try{logBuf=JSON.parse(localStorage.getItem(LOGKEY)||'[]');if(!Array.isArray(logBuf))logBuf=[]}catch(e){logBuf=[]}
   let logDirty=false,roundT0=0,roundNo=0;
   function log(ev,data){
@@ -789,6 +814,7 @@ function host(){
     });
     peer.on('connection',conn=>{
       conn.on('open',()=>fastIn(conn));
+      conn.on('error',e=>{const d=(e&&e.detail)||'okänt';log('anslutning-misslyckades',{detalj:d,fmt:LOCAL_FMT_INFO()});$('netstat').textContent='En mobil försökte ansluta men det misslyckades: '+d});
       conn.on('data',m=>onMsg(conn,m));
       conn.on('close',()=>onClose(conn));
       conn.on('error',()=>onClose(conn));
@@ -1214,6 +1240,7 @@ function pad(){
   }
   // Tappad kontakt: försök återansluta automatiskt (var 2:a sekund, upp till 15 gånger) innan knappen behövs
   let reT=null,reN=0;
+  let lastErr='';
   function lostConn(){
     if(left)return;
     if($('lost').classList.contains('hide'))$('lcode').value='';
@@ -1238,12 +1265,13 @@ function pad(){
     peer=new Peer(undefined,peerOpts());
     peer.on('open',()=>{
       conn=peer.connect(PFX+code.toLowerCase(),{reliable:true});
-      const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är projektorns sida öppen? Är du på mobildata: prova att ansluta till samma wifi som projektorn.')},12000);
+      const to=setTimeout(()=>{if(!conn.open)fail('Får inget svar från spelet. Är spelplanens sida öppen? Är du på mobildata: prova samma wifi som spelplanen.'+(lastErr?' (Detalj: '+lastErr+')':''))},12000);
       conn.on('open',()=>{clearTimeout(to);conn.send({t:'join',name,token,ua:navigator.userAgent,scr:screen.width+'x'+screen.height,ver:'2026-12-21b'});flushErr();
         try{const pc=conn.peerConnection;if(pc){fast=pc.createDataChannel('kurvan-in',{negotiated:true,id:42,ordered:false,maxRetransmits:0});
           const f=fast;f.onmessage=e=>{if(typeof e.data==='string'&&e.data[0]==='p')try{f.send('q'+e.data.slice(1))}catch(_){}}}}catch(e){fast=null}
       });
       conn.on('data',onData);
+      conn.on('error',e=>{lastErr=(e&&e.detail)||''});
       conn.on('close',()=>lostConn());
     });
     peer.on('error',e=>{
