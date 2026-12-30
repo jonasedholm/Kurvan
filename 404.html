@@ -18,6 +18,21 @@ html,body{height:100%;background:var(--bg);color:var(--ink);font-family:Rubik,sy
 .hide{display:none!important}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
 input{font:inherit;font-size:20px}
+
+@supports not (display:grid){
+  #lobby{display:-webkit-box;display:flex;align-items:center}
+  #lobby>div{flex:1 1 0;margin:0 2vw}
+  #plist{display:flex;flex-wrap:wrap}
+  #plist li{width:46%;margin:0 4% 1vw 0}
+  #stage{display:flex;align-items:center;justify-content:center}
+  #side>*{margin-bottom:1.2vw}
+  #board li{margin-bottom:.55vw}
+  #board .dot,#plist .dot{margin-right:.8vw}
+  #qrwrap>*{margin-right:2vw}
+  #mini>*{margin-bottom:.6vw}
+  #role>*{margin:1.2vw 0}
+  #role .opts button{margin:0 1vw}
+}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -42,7 +57,7 @@ input{font:inherit;font-size:20px}
 
 <!-- ============ PROJEKTOR / VÄRD ============ -->
 <style>
-#host{position:fixed;inset:0;display:flex}
+#host{position:fixed;top:0;right:0;bottom:0;left:0;display:flex}
 #stage{flex:1;display:grid;place-items:center;position:relative;padding:1.2vw}
 #cwrap{position:relative}
 #cv,#ov{display:block}
@@ -50,45 +65,45 @@ input{font:inherit;font-size:20px}
 #ov{position:absolute;left:0;top:0;pointer-events:none;visibility:hidden}
 #heads{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
 .hd{position:absolute;left:0;top:0;border-radius:50%;will-change:transform}
-#banner{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-weight:900;font-size:clamp(28px,4.6vw,90px);text-shadow:0 4px 30px #000,0 0 8px #000;pointer-events:none;line-height:1.1;padding:0 4vw}
+#banner{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-weight:900;font-size:4.6vw;font-size:clamp(28px,4.6vw,90px);text-shadow:0 4px 30px #000,0 0 8px #000;pointer-events:none;line-height:1.1;padding:0 4vw}
 #banner small{display:block;font-size:.38em;font-weight:500;color:var(--ink);margin-top:.6em}
-#side{width:clamp(220px,21vw,420px);background:var(--panel);padding:2vw 1.6vw;display:flex;flex-direction:column;gap:1.2vw}
-#side h1{font-size:clamp(26px,2.6vw,52px);font-weight:900;color:var(--acc);line-height:1}
-#goal{color:var(--dim);font-size:clamp(14px,1.15vw,22px)}
+#side{width:21vw;width:clamp(220px,21vw,420px);background:var(--panel);padding:2vw 1.6vw;display:flex;flex-direction:column;gap:1.2vw}
+#side h1{font-size:2.6vw;font-size:clamp(26px,2.6vw,52px);font-weight:900;color:var(--acc);line-height:1}
+#goal{color:var(--dim);font-size:1.15vw;font-size:clamp(14px,1.15vw,22px)}
 #board{list-style:none;display:flex;flex-direction:column;gap:.55vw;flex:none}
-#board li{display:flex;align-items:center;gap:.8vw;font-size:clamp(16px,1.55vw,32px);font-weight:700;transition:opacity .3s}
+#board li{display:flex;align-items:center;gap:.8vw;font-size:1.55vw;font-size:clamp(16px,1.55vw,32px);font-weight:700;transition:opacity .3s}
 #board li.dead{opacity:.35}
 #board .dot{width:1em;height:1em;border-radius:50%;flex:none}
 #board .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #board .sc{font-variant-numeric:tabular-nums}
 .pg{flex:none;font-size:.5em;font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums;min-width:3.6em;text-align:right}
 .pg.bad{color:#ff5a5a;font-weight:700}
-#mini{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:.6vw;color:var(--dim);font-size:clamp(13px,1.1vw,22px);text-align:center}
+#mini{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:.6vw;color:var(--dim);font-size:1.1vw;font-size:clamp(13px,1.1vw,22px);text-align:center}
 #miniqr{background:#fff;padding:.6vw;border-radius:.6vw;width:100%;max-width:100%}
 #plist .rd{margin-left:auto;flex:none;font-size:.6em;font-weight:900;color:#111;background:#3ee65a;border-radius:99px;padding:.15em .6em}
 #plist .nr{margin-left:auto;flex:none;font-size:.6em;font-weight:500;color:var(--dim)}
 #miniqr img,#miniqr canvas{display:block;width:100%!important;height:auto!important}
 #minicode b{color:var(--ink);font-size:1.5em;letter-spacing:.1em;margin-left:.3em}
 
-#lobby{position:fixed;inset:0;background:radial-gradient(circle at 20% 30%,#2a1d00 0,transparent 45%),radial-gradient(circle at 85% 80%,#001f2a 0,transparent 45%),var(--bg);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:4vw;padding:5vw 6vw;align-items:center}
-#lobby .big{font-size:clamp(48px,9vw,180px);font-weight:900;line-height:.9;color:var(--acc);letter-spacing:-.02em}
-#lobby .tag{font-size:clamp(16px,1.6vw,30px);color:var(--dim);margin:1.2vw 0 2vw}
+#lobby{position:fixed;top:0;right:0;bottom:0;left:0;background:radial-gradient(circle at 20% 30%,#2a1d00 0,transparent 45%),radial-gradient(circle at 85% 80%,#001f2a 0,transparent 45%),var(--bg);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:4vw;padding:5vw 6vw;align-items:center}
+#lobby .big{font-size:9vw;font-size:clamp(48px,9vw,180px);font-weight:900;line-height:.9;color:var(--acc);letter-spacing:-.02em}
+#lobby .tag{font-size:1.6vw;font-size:clamp(16px,1.6vw,30px);color:var(--dim);margin:1.2vw 0 2vw}
 #qrwrap{display:flex;gap:2vw;align-items:center}
 #qr{background:#fff;padding:1vw;border-radius:1vw;flex:none}
-#qr img,#qr canvas{display:block;width:clamp(140px,17vw,340px)!important;height:auto!important}
-#qrtext{font-size:clamp(14px,1.3vw,26px);color:var(--dim)}
+#qr img,#qr canvas{display:block;width:17vw;width:clamp(140px,17vw,340px)!important;height:auto!important}
+#qrtext{font-size:1.3vw;font-size:clamp(14px,1.3vw,26px);color:var(--dim)}
 #qrtext b{display:block;color:var(--ink);font-size:2.6em;letter-spacing:.12em;margin:.1em 0 .3em}
 #url{word-break:break-all;font-size:.8em}
-#lobby h2{font-size:clamp(22px,2.4vw,46px);margin-bottom:1.4vw}
+#lobby h2{font-size:2.4vw;font-size:clamp(22px,2.4vw,46px);margin-bottom:1.4vw}
 #plist{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1vw 2vw;min-height:10vw}
-#plist li{display:flex;align-items:center;gap:1vw;font-size:clamp(18px,2vw,40px);font-weight:700;animation:pop .35s ease-out}
+#plist li{display:flex;align-items:center;gap:1vw;font-size:2vw;font-size:clamp(18px,2vw,40px);font-weight:700;animation:pop .35s ease-out}
 #plist .dot{width:1.1em;height:1.1em;border-radius:50%;flex:none}
 #plist li span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#plist .empty{color:var(--dim);font-weight:500;font-size:clamp(16px,1.5vw,28px);grid-column:1/-1}
-.hint{margin-top:2.4vw;color:var(--dim);font-size:clamp(14px,1.4vw,26px);line-height:1.5}
+#plist .empty{color:var(--dim);font-weight:500;font-size:1.5vw;font-size:clamp(16px,1.5vw,28px);grid-column:1/-1}
+.hint{margin-top:2.4vw;color:var(--dim);font-size:1.4vw;font-size:clamp(14px,1.4vw,26px);line-height:1.5}
 .hint b{color:var(--acc)}
 #netstat{position:fixed;left:1vw;bottom:calc(1vw + 1.8em);font-size:13px;color:var(--dim)}
-#sndstat{position:fixed;left:1vw;bottom:.4vw;font-size:clamp(12px,1vw,18px);color:var(--dim);z-index:5}
+#sndstat{position:fixed;left:1vw;bottom:.4vw;font-size:1vw;font-size:clamp(12px,1vw,18px);color:var(--dim);z-index:5}
 #sndstat.warn{color:var(--acc);font-weight:700}
 body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 @keyframes pop{from{transform:scale(.6);opacity:0}}
@@ -123,8 +138,8 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 
 <!-- ============ MOBIL / KONTROLL ============ -->
 <style>
-#pad{position:fixed;inset:0;display:flex;flex-direction:column;--pc:#ffd400}
-#join{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:28px;max-width:460px;margin:0 auto}
+#pad{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;--pc:#ffd400}
+#join{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:28px;max-width:460px;margin:0 auto}
 #join h1{font-size:64px;font-weight:900;color:var(--acc);line-height:1}
 #join p{color:var(--dim)}
 #join label{font-size:14px;color:var(--dim);display:block;margin-bottom:6px}
@@ -145,33 +160,33 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 .pb svg{width:38%;max-width:160px;fill:var(--pc);pointer-events:none;transition:transform .15s ease-out}
 .pb.on{background:var(--pc32,#3d3b1f);transform:scale(.985)}
 .pb.on svg{transform:scale(.94)}
-#over{position:absolute;inset:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;pointer-events:none;text-align:center}
+#over{position:absolute;top:10px;right:10px;bottom:10px;left:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;pointer-events:none;text-align:center}
 #pstat{font-size:22px;font-weight:700;text-shadow:0 2px 10px #000;padding:0 20px}
 #pstart{pointer-events:auto;padding:20px 48px;font-size:28px;min-width:200px}
 #pstart.is{background:#3ee65a}
-#logm{position:fixed;inset:0;z-index:50;background:#000d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center}
+#logm{position:fixed;top:0;right:0;bottom:0;left:0;z-index:50;background:#000d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center}
 #logm p{color:var(--dim);max-width:340px}
 #logm .btn{width:100%;max-width:340px}
 #logm .ghost{background:#2b2b3d;color:var(--ink)}
 #pad.dead .pb{filter:grayscale(.8) brightness(.6)}
 #pleave{background:#2b2b3d;color:var(--ink);font-size:14px;font-weight:700;padding:9px 12px;border-radius:10px;flex:none;margin-left:4px}
-#leavem{position:fixed;inset:0;z-index:50;background:#000d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center}
+#leavem{position:fixed;top:0;right:0;bottom:0;left:0;z-index:50;background:#000d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center}
 #leavem p{color:var(--dim);max-width:340px}#leavem .btn{width:100%;max-width:340px}#leavem .ghost{background:#2b2b3d;color:var(--ink)}
 #lcode{width:100%;max-width:300px;padding:14px;border-radius:12px;border:2px solid #2b2b3d;background:#15151f;color:var(--ink);text-align:center;font-size:30px;font-weight:900;letter-spacing:.3em;text-transform:uppercase}
 #lost small{color:var(--dim);font-size:15px;max-width:320px}
-#lost{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px;text-align:center;font-size:20px}
+#lost{position:fixed;top:0;right:0;bottom:0;left:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px;text-align:center;font-size:20px}
 </style>
 <style>
-#role{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(16px,3vw,40px);padding:24px;text-align:center;
+#role{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vw;gap:clamp(16px,3vw,40px);padding:24px;text-align:center;
   background:radial-gradient(circle at 20% 30%,#2a1d00 0,transparent 45%),radial-gradient(circle at 85% 80%,#001f2a 0,transparent 45%),var(--bg)}
-#role h1{font-size:clamp(56px,9vw,160px);font-weight:900;color:var(--acc);line-height:.9}
-#role p{color:var(--dim);font-size:clamp(16px,1.6vw,26px)}
-#role .opts{display:flex;flex-wrap:wrap;gap:clamp(14px,2vw,32px);justify-content:center;width:100%;max-width:1100px}
-#role button{flex:1 1 260px;max-width:480px;text-align:left;background:#15151f;border:3px solid #2b2b3d;border-radius:22px;padding:clamp(18px,2.4vw,36px);transition:border-color .15s,transform .15s}
+#role h1{font-size:9vw;font-size:clamp(56px,9vw,160px);font-weight:900;color:var(--acc);line-height:.9}
+#role p{color:var(--dim);font-size:1.6vw;font-size:clamp(16px,1.6vw,26px)}
+#role .opts{display:flex;flex-wrap:wrap;gap:2vw;gap:clamp(14px,2vw,32px);justify-content:center;width:100%;max-width:1100px}
+#role button{flex:1 1 260px;max-width:480px;text-align:left;background:#15151f;border:3px solid #2b2b3d;border-radius:22px;padding:2.4vw;padding:clamp(18px,2.4vw,36px);transition:border-color .15s,transform .15s}
 #role button:focus,#role button:hover{border-color:var(--acc);outline:none;transform:translateY(-2px)}
-#role b{display:block;font-size:clamp(24px,2.6vw,46px);font-weight:900;margin-bottom:.3em}
-#role span{color:var(--dim);font-size:clamp(14px,1.3vw,22px);line-height:1.45}
-#role svg{height:clamp(44px,4.4vw,76px);width:auto;display:block;margin-bottom:.6em;fill:var(--acc)}
+#role b{display:block;font-size:2.6vw;font-size:clamp(24px,2.6vw,46px);font-weight:900;margin-bottom:.3em}
+#role span{color:var(--dim);font-size:1.3vw;font-size:clamp(14px,1.3vw,22px);line-height:1.45}
+#role svg{height:4.4vw;height:clamp(44px,4.4vw,76px);width:auto;display:block;margin-bottom:.6em;fill:var(--acc)}
 .swap{position:fixed;z-index:20;background:transparent;color:var(--dim);font-size:14px;text-decoration:underline;padding:10px 12px}
 .swap:focus{outline:2px solid var(--acc)}
 </style>
@@ -204,7 +219,103 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
 </div>
 <div id="lost" class="hide"><div id="losttxt">Tappade kontakten med spelet.</div><small>Har spelplanen fått en ny kod? Skriv den här:</small><input id="lcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" placeholder="KOD"><button class="btn" id="rebtn">Anslut igen</button></div>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(function(){
+/* =================================================================
+   MiniPeer: egen, liten ersättare för PeerJS. Samma gratis kopplingsserver (0.peerjs.com),
+   men skriven i äldre JavaScript så att även gamla TV-webbläsare (t.ex. Samsung Tizen 4, Chrome 56) klarar den.
+   Data skickas som JSON-text över en vanlig WebRTC-datakanal.
+   ================================================================= */
+if(!String.prototype.padStart)String.prototype.padStart=function(n,c){var s=String(this);c=c===undefined?' ':String(c);while(s.length<n)s=c+s;return s.slice(-Math.max(n,String(this).length))};
+var KURV_SIG=window.KURV_SIG||'wss://0.peerjs.com:443/peerjs?key=peerjs';
+function rid(n){var a='abcdefghijkmnopqrstuvwxyz23456789',s='';for(var i=0;i<n;i++)s+=a.charAt(Math.floor(Math.random()*a.length));return s}
+function Emitter(){this._h={}}
+Emitter.prototype.on=function(e,f){(this._h[e]=this._h[e]||[]).push(f);return this};
+Emitter.prototype.emit=function(e,a){var l=(this._h[e]||[]).slice();for(var i=0;i<l.length;i++){try{l[i](a)}catch(err){(function(x){setTimeout(function(){throw x})})(err)}}};
+function Peer(id,opts){
+  Emitter.call(this);var self=this;
+  this.id=id||('k'+rid(14));this.ice=(opts&&opts.config&&opts.config.iceServers)||[];
+  this.conns={};this.open=false;this.destroyed=false;this.disconnected=false;
+  if(typeof RTCPeerConnection==='undefined'||typeof WebSocket==='undefined'){setTimeout(function(){self.emit('error',{type:'browser-incompatible'})},0);return}
+  this._ws();
+}
+Peer.prototype=Object.create(Emitter.prototype);
+Peer.prototype._ws=function(){
+  var self=this,ws;
+  try{ws=new WebSocket(KURV_SIG+'&id='+encodeURIComponent(this.id)+'&token='+rid(12)+'&version=1.5.4')}
+  catch(e){setTimeout(function(){self.emit('error',{type:'socket-error'})},0);return}
+  this.ws=ws;this.disconnected=false;
+  ws.onopen=function(){var beat=function(){if(ws.readyState===1){ws.send('{"type":"HEARTBEAT"}');self._hb=setTimeout(beat,5000)}};self._hb=setTimeout(beat,5000)};
+  ws.onmessage=function(e){var m;try{m=JSON.parse(e.data)}catch(_){return}self._msg(m)};
+  ws.onerror=function(){if(!self.open&&!self.destroyed)self.emit('error',{type:'network'})};
+  ws.onclose=function(){clearTimeout(self._hb);if(self.destroyed||self.ws!==ws)return;self.open=false;self.disconnected=true;self.emit('disconnected')};
+};
+Peer.prototype._send=function(o){if(this.ws&&this.ws.readyState===1)this.ws.send(JSON.stringify(o))};
+Peer.prototype._msg=function(m){
+  var t=m.type,src=m.src,pl=m.payload||{},c,k;
+  if(t==='OPEN'){this.open=true;this.emit('open',this.id)}
+  else if(t==='ID-TAKEN'){this.emit('error',{type:'unavailable-id'})}
+  else if(t==='INVALID-KEY'){this.emit('error',{type:'invalid-key'})}
+  else if(t==='ERROR'){this.emit('error',{type:'server-error'})}
+  else if(t==='EXPIRE'){var hit=false;for(k in this.conns){c=this.conns[k];if(c.peer===src&&!c.open){hit=true;c._fail(true)}}if(hit)this.emit('error',{type:'peer-unavailable'})}
+  else if(t==='LEAVE'){for(k in this.conns){c=this.conns[k];if(c.peer===src)c.close()}}
+  else if(t==='OFFER'){if(pl.type!=='data'||!pl.connectionId)return;c=new DataConn(this,src,pl.connectionId,false,pl);this.conns[c.id]=c;this.emit('connection',c);c._answer(pl.sdp)}
+  else if(t==='ANSWER'){c=this.conns[pl.connectionId];if(c)c._remote(pl.sdp)}
+  else if(t==='CANDIDATE'){c=this.conns[pl.connectionId];if(c)c._cand(pl.candidate)}
+};
+Peer.prototype.connect=function(peerId,opts){var c=new DataConn(this,peerId,'dc_'+rid(12),true,opts||{});this.conns[c.id]=c;c._offer();return c};
+Peer.prototype.reconnect=function(){if(this.destroyed||this.open||(this.ws&&this.ws.readyState<2))return;this._ws()};
+Peer.prototype.destroy=function(){
+  if(this.destroyed)return;this.destroyed=true;clearTimeout(this._hb);
+  for(var k in this.conns)this.conns[k].close();
+  try{this.ws&&this.ws.close()}catch(e){}
+};
+function sdpOf(d){return d?{type:d.type,sdp:d.sdp}:null}
+function DataConn(peer,remote,id,orig,opts){
+  Emitter.call(this);var self=this;
+  this.peerObj=peer;this.peer=remote;this.id=id;this.open=false;this.closed=false;this.metadata=opts.metadata;this.pending=[];this.haveRemote=false;
+  var pc=this.peerConnection=new RTCPeerConnection({iceServers:peer.ice});
+  pc.onicecandidate=function(e){if(e.candidate)peer._send({type:'CANDIDATE',dst:remote,payload:{candidate:{candidate:e.candidate.candidate,sdpMid:e.candidate.sdpMid,sdpMLineIndex:e.candidate.sdpMLineIndex},type:'data',connectionId:id}})};
+  pc.oniceconnectionstatechange=function(){var s=pc.iceConnectionState;if(s==='failed'||s==='closed')self.close()};
+  if(orig)this._wire(pc.createDataChannel(id,{ordered:true}));
+  else pc.ondatachannel=function(e){if(e.channel.label===id)self._wire(e.channel)};
+  // ge upp om anslutningen inte öppnats på 20 s
+  this._to=setTimeout(function(){if(!self.open)self._fail()},20000);
+}
+DataConn.prototype=Object.create(Emitter.prototype);
+DataConn.prototype._wire=function(dc){
+  var self=this;this.dc=dc;
+  dc.onopen=function(){if(self.open||self.closed)return;self.open=true;clearTimeout(self._to);self.emit('open')};
+  dc.onmessage=function(e){var d;try{d=JSON.parse(e.data)}catch(_){return}self.emit('data',d)};
+  dc.onclose=function(){self.close()};
+  if(dc.readyState==='open')setTimeout(dc.onopen,0);
+};
+DataConn.prototype._offer=function(){
+  var self=this,pc=this.peerConnection;
+  pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).then(function(){
+    self.peerObj._send({type:'OFFER',dst:self.peer,payload:{sdp:sdpOf(pc.localDescription),type:'data',connectionId:self.id,label:self.id,reliable:true,serialization:'json',metadata:self.metadata}});
+  }).catch(function(){self._fail()});
+};
+DataConn.prototype._answer=function(sdp){
+  var self=this,pc=this.peerConnection;
+  pc.setRemoteDescription(new RTCSessionDescription(sdp)).then(function(){self.haveRemote=true;self._flush();return pc.createAnswer()})
+    .then(function(a){return pc.setLocalDescription(a)}).then(function(){
+      self.peerObj._send({type:'ANSWER',dst:self.peer,payload:{sdp:sdpOf(pc.localDescription),type:'data',connectionId:self.id}});
+    }).catch(function(){self._fail()});
+};
+DataConn.prototype._remote=function(sdp){var self=this;this.peerConnection.setRemoteDescription(new RTCSessionDescription(sdp)).then(function(){self.haveRemote=true;self._flush()}).catch(function(){self._fail()})};
+DataConn.prototype._cand=function(c){if(!c)return;if(!this.haveRemote){this.pending.push(c);return}this.peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(function(){})};
+DataConn.prototype._flush=function(){var p=this.pending,pc=this.peerConnection;this.pending=[];for(var i=0;i<p.length;i++)pc.addIceCandidate(new RTCIceCandidate(p[i])).catch(function(){})};
+DataConn.prototype._fail=function(quiet){if(!quiet)this.emit('error',{type:'webrtc'});this.close()};
+DataConn.prototype.send=function(d){if(this.dc&&this.dc.readyState==='open')this.dc.send(JSON.stringify(d))};
+DataConn.prototype.close=function(){
+  if(this.closed)return;this.closed=true;this.open=false;clearTimeout(this._to);
+  try{this.dc&&this.dc.close()}catch(e){}try{this.peerConnection.close()}catch(e){}
+  delete this.peerObj.conns[this.id];this.emit('close');
+};
+window.Peer=window.Peer||Peer;
+})();
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){ // funktion i stället för block: äldre Safari (iOS 15) hanterar inte funktioner i block rätt
@@ -684,6 +795,7 @@ function host(){
     });
     peer.on('disconnected',()=>{peerUp=false;$('netstat').textContent='Återansluter…';setTimeout(()=>{try{peer.reconnect()}catch(e){}},1000)});
     peer.on('error',e=>{log('peer-fel',{typ:e.type});
+      if(e.type==='browser-incompatible'){$('netstat').textContent='Den här webbläsaren saknar WebRTC och kan inte vara spelplan. Prova en annan webbläsare eller enhet.';return}
       if(e.type==='unavailable-id'){peer.destroy();codeTry++;log('kod-upptagen',{code,försök:codeTry});setTimeout(startPeer,codeTry<4?2000:0);return}
       if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){$('netstat').textContent='Nätverksfel ('+e.type+'), försöker igen…';setTimeout(()=>{try{peer.reconnect()}catch(_){}},2000)}
     });
