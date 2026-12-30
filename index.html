@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30e. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30f. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -265,7 +265,7 @@ Peer.prototype._msg=function(m){
       c=new DataConn(this,src,pl.connectionId,true,pl);this.conns[c.id]=c;this.emit('connection',c);c._offer();return}
     c=this.conns[pl.connectionId];
     if(c&&!c.orig){c._answer(pl.sdp);return}  // svar på vår egen begäran
-    c=new DataConn(this,src,pl.connectionId,false,pl);this.conns[c.id]=c;this.emit('connection',c);c._answer(pl.sdp)}
+    c=new DataConn(this,src,pl.connectionId,false,pl);c.oldClient=true;this.conns[c.id]=c;this.emit('connection',c);c._answer(pl.sdp)}
   else if(t==='ANSWER'){c=this.conns[pl.connectionId];if(c)c._remote(pl.sdp)}
   else if(t==='CANDIDATE'){c=this.conns[pl.connectionId];if(c)c._cand(pl.candidate)}
 };
@@ -766,7 +766,9 @@ function host(){
   let players=[],nextPid=1,phase='lobby',tick=0,countT=0,waitT=0,target=10,peer=null,code='',lastWin=null;
 
   /* ----- Logg: sparas på spelplanen och kan hämtas från en mobil ----- */
-  const VER='2026-12-30e',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
+  const VER='2026-12-30f',LOGKEY='kurvan-log',LOGMAX=3000,SESS=Date.now().toString(36),T0=performance.now();
+  try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{t=(t||'').trim();
+    if(/^\d{4}-\d\d-\d\d\w*$/.test(t)&&t!==VER&&sessionStorage.getItem('kurv-upd')!==t){sessionStorage.setItem('kurv-upd',t);location.reload()}}).catch(()=>{})}catch(e){}
   let logBuf=[];try{logBuf=JSON.parse(localStorage.getItem(LOGKEY)||'[]');if(!Array.isArray(logBuf))logBuf=[]}catch(e){logBuf=[]}
   let logDirty=false,roundT0=0,roundNo=0;
   function log(ev,data){
@@ -828,7 +830,7 @@ function host(){
     });
     peer.on('connection',conn=>{
       conn.on('open',()=>fastIn(conn));
-      conn.on('error',e=>{const d=(e&&e.detail)||'okänt';log('anslutning-misslyckades',{detalj:d,fmt:LOCAL_FMT_INFO()});$('netstat').textContent='En mobil försökte ansluta men det misslyckades: '+d});
+      conn.on('error',e=>{const d=(e&&e.detail)||'okänt';log('anslutning-misslyckades',{detalj:d,fmt:LOCAL_FMT_INFO()});$('netstat').textContent=(conn.oldClient?'En mobil med en äldre version av Kurv försökte ansluta. Ladda om sidan på mobilen. ':'En mobil försökte ansluta men det misslyckades: ')+d+' (spelplan '+VER+')'});
       conn.on('data',m=>onMsg(conn,m));
       conn.on('close',()=>onClose(conn));
       conn.on('error',()=>onClose(conn));
