@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30l. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30m. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -119,7 +119,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   </aside>
   <div id="lobby">
     <button class="swap" id="swapHost" style="right:1vw;top:1vw">Byt roll</button>
-    <div id="vertag">version 2026-12-30l</div>
+    <div id="vertag">version 2026-12-30m</div>
     <div>
       <div class="big">Kurv</div>
       <p class="tag">Styr din orm med mobilen. Undvik väggar och allas linjer. Sist kvar vinner rundan.</p>
@@ -266,8 +266,10 @@ Peer.prototype._msg=function(m){
     if(pl.type!=='data'||!pl.connectionId)return;
     // Kopplingsservern godtar bara kända fält, så en begäran om att spelplanen ska föreslå anslutningen
     // märks med ett anslutnings-id som börjar med dcr_ (förslaget som följer med används då inte).
-    if(/^dcr_/.test(pl.connectionId)&&!this.conns[pl.connectionId]&&!window.KURV_NO_REVERSE){ // mobilen ber oss föreslå anslutningen (så att äldre webbläsare bara behöver läsa ett svar i sitt eget format)
-      c=new DataConn(this,src,pl.connectionId,true,pl);this.conns[c.id]=c;this.emit('connection',c);c._offer();return}
+    // Servern släpper bara igenom ett förslag per anslutnings-id, så vårt förslag får id:t utan r (dcr_X -> dc_X).
+    if(/^dcr_/.test(pl.connectionId)){ // mobilen ber oss föreslå anslutningen (så att äldre webbläsare bara behöver läsa ett svar i sitt eget format)
+      var nid='dc_'+pl.connectionId.slice(4);if(this.conns[nid])return;
+      c=new DataConn(this,src,nid,true,pl);this.conns[c.id]=c;this.emit('connection',c);c._offer();return}
     if(!pl.sdp)return;
     c=this.conns[pl.connectionId];
     if(c&&!c.orig){c.gotOffer=true;c._answer(pl.sdp);return}  // svar på vår egen begäran
@@ -278,15 +280,13 @@ Peer.prototype._msg=function(m){
 };
 Peer.prototype.connect=function(peerId,opts){
   // Vi ber den andra sidan (spelplanen) att föreslå anslutningen, och svarar sedan på den
-  var c=new DataConn(this,peerId,'dcr_'+rid(12),false,opts||{});c.st='väntar på spelplanen';this.conns[c.id]=c;
+  var X=rid(12),c=new DataConn(this,peerId,'dc_'+X,false,opts||{});c.st='väntar på spelplanen';this.conns[c.id]=c;
   c.isClient=true;
   var self=this;
   // servern kräver ett riktigt förslag i meddelandet; vi gör ett tillfälligt som spelplanen inte använder
   try{var tmp=new RTCPeerConnection({iceServers:[]});tmp.createDataChannel('x');
     tmp.createOffer().then(function(o){try{tmp.close()}catch(e){}
-      self._send({type:'OFFER',dst:peerId,payload:{sdp:{type:o.type,sdp:o.sdp},type:'data',connectionId:c.id,label:c.id,reliable:true,serialization:'json',metadata:c.metadata}})}).catch(function(){})}catch(e){}
-  // Svarar inte spelplanen på begäran (t.ex. en äldre version av sidan), föreslår vi anslutningen själva som förut
-  setTimeout(function(){if(c.gotOffer||c.open||c.closed)return;c.orig=true;c._wire(c.peerConnection.createDataChannel(c.id,{ordered:true}));c._offer()},5000);
+      self._send({type:'OFFER',dst:peerId,payload:{sdp:{type:o.type,sdp:o.sdp},type:'data',connectionId:'dcr_'+X,label:'dcr_'+X,reliable:true,serialization:'json',metadata:c.metadata}})}).catch(function(){})}catch(e){}
   return c};
 Peer.prototype.reconnect=function(){if(this.destroyed||this.open||(this.ws&&this.ws.readyState<2))return;this._ws()};
 Peer.prototype.destroy=function(){
@@ -361,7 +361,7 @@ DataConn.prototype._cand=function(c){if(!c)return;try{var ty=(/ typ (\w+)/.exec(
 DataConn.prototype._flush=function(){var p=this.pending,pc=this.peerConnection;this.pending=[];for(var i=0;i<p.length;i++)pc.addIceCandidate(new RTCIceCandidate(p[i])).catch(function(){})};
 DataConn.prototype.diag=function(){
   function f(o){var a=[];for(var k in o)a.push(k+' '+o[k]);return a.join(', ')||'inga'}
-  return 'steg: '+this.st+', ICE: '+(this._ice||'new')+', egna vägar: '+f(this.lc)+', andras vägar: '+f(this.rc)+(this.isClient?', mobilen föreslog själv: '+(this.orig?'ja':'nej'):'')+(function(st){if(!st)return'';var a=[];for(var k in st.in)a.push(k+' '+st.in[k]);return ', server: '+st.sock+' kopplingar, mottaget '+(a.join(' ')||'inget')+(st.closed?', stängd '+st.closed:'')})(this.peerObj&&this.peerObj.stat);
+  return 'steg: '+this.st+', ICE: '+(this._ice||'new')+', egna vägar: '+f(this.lc)+', andras vägar: '+f(this.rc)+(function(st){if(!st)return'';var a=[];for(var k in st.in)a.push(k+' '+st.in[k]);return ', server: '+st.sock+' kopplingar, mottaget '+(a.join(' ')||'inget')+(st.closed?', stängd '+st.closed:'')})(this.peerObj&&this.peerObj.stat);
 };
 DataConn.prototype._fail=function(quiet,why){if(!quiet)this.emit('error',{type:'webrtc',detail:why||this._why||'okänt'});this.close()};
 DataConn.prototype.send=function(d){if(this.dc&&this.dc.readyState==='open')this.dc.send(JSON.stringify(d))};
@@ -376,7 +376,7 @@ window.Peer=window.Peer||Peer;
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){ // funktion i stället för block: äldre Safari (iOS 15) hanterar inte funktioner i block rätt
-const KVER='2026-12-30l';
+const KVER='2026-12-30m';
   try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{t=(t||'').trim();
     if(/^\d{4}-\d\d-\d\d\w*$/.test(t)&&t!==KVER&&sessionStorage.getItem('kurv-upd')!==t){sessionStorage.setItem('kurv-upd',t);location.reload()}}).catch(()=>{})}catch(e){}
 const PFX='kurvan-spel-';
