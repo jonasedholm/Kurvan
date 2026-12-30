@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30i. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-30j. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -119,7 +119,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   </aside>
   <div id="lobby">
     <button class="swap" id="swapHost" style="right:1vw;top:1vw">Byt roll</button>
-    <div id="vertag">version 2026-12-30i</div>
+    <div id="vertag">version 2026-12-30j</div>
     <div>
       <div class="big">Kurv</div>
       <p class="tag">Styr din orm med mobilen. Undvik väggar och allas linjer. Sist kvar vinner rundan.</p>
@@ -237,19 +237,30 @@ Emitter.prototype.emit=function(e,a){var l=(this._h[e]||[]).slice();for(var i=0;
 function Peer(id,opts){
   Emitter.call(this);var self=this;
   this.id=id||('k'+rid(14));this.ice=(opts&&opts.config&&opts.config.iceServers)||[];
-  this.conns={};this.open=false;this.destroyed=false;this.disconnected=false;
+  this.conns={};this.open=false;this.destroyed=false;this.disconnected=false;this.token=rid(12);
   if(typeof RTCPeerConnection==='undefined'||typeof WebSocket==='undefined'){setTimeout(function(){self.emit('error',{type:'browser-incompatible'})},0);return}
   this._ws();
 }
 Peer.prototype=Object.create(Emitter.prototype);
 Peer.prototype._ws=function(){
   var self=this,ws;
-  try{ws=new WebSocket(KURV_SIG+'&id='+encodeURIComponent(this.id)+'&token='+rid(12)+'&version=1.5.4')}
+  try{ws=new WebSocket(KURV_SIG+'&id='+encodeURIComponent(this.id)+'&token='+this.token+'&version=1.5.4')}
   catch(e){setTimeout(function(){self.emit('error',{type:'socket-error'})},0);return}
   this.ws=ws;this.disconnected=false;
   ws.onopen=function(){var beat=function(){if(ws.readyState===1){ws.send('{"type":"HEARTBEAT"}');self._hb=setTimeout(beat,5000)}};self._hb=setTimeout(beat,5000)};
   ws.onmessage=function(e){var m;try{m=JSON.parse(e.data)}catch(_){return}self._msg(m)};
   ws.onerror=function(){if(!self.open&&!self.destroyed)self.emit('error',{type:'network'})};
+  if(this._echoT)clearInterval(this._echoT);
+  this._echoT=setInterval(function(){
+    if(self.destroyed||self.ws!==ws||ws.readyState!==1||!self.open)return;
+    if(self._echoWait&&Date.now()-self._echoWait>8000){ // inget eko på 8 s
+      self._echoWait=0;
+      if(self._echoOk){self._echoOk=false;self.emit('stale');try{ws.onclose=null;ws.close()}catch(e){}clearTimeout(self._hb);self.open=false;self._ws();return}
+      self._echoOff=true;return}  // servern skickar inte eko, använd inte självkollen
+    if(self._echoOff||self._echoWait)return;
+    self._echoWait=Date.now();
+    try{ws.send(JSON.stringify({type:'CANDIDATE',dst:self.id,payload:{type:'data',connectionId:'__self',candidate:null}}))}catch(e){}
+  },10000);
   ws.onclose=function(){clearTimeout(self._hb);if(self.destroyed||self.ws!==ws)return;self.open=false;self.disconnected=true;self.emit('disconnected')};
 };
 Peer.prototype._send=function(o){if(this.ws&&this.ws.readyState===1)this.ws.send(JSON.stringify(o))};
@@ -272,6 +283,7 @@ Peer.prototype._msg=function(m){
     if(c&&c.orig&&!c.open){if(c.isClient)return;c._fail(true)}  // mobilen har gått över till att föreslå själv
     c=new DataConn(this,src,pl.connectionId,false,pl);c.oldClient=true;this.conns[c.id]=c;this.emit('connection',c);c._answer(pl.sdp)}
   else if(t==='ANSWER'){c=this.conns[pl.connectionId];if(c)c._remote(pl.sdp)}
+  else if(t==='CANDIDATE'&&pl.connectionId==='__self'){this._echoWait=0;this._echoOk=true}
   else if(t==='CANDIDATE'){c=this.conns[pl.connectionId];if(c)c._cand(pl.candidate)}
 };
 Peer.prototype.connect=function(peerId,opts){
@@ -284,7 +296,7 @@ Peer.prototype.connect=function(peerId,opts){
   return c};
 Peer.prototype.reconnect=function(){if(this.destroyed||this.open||(this.ws&&this.ws.readyState<2))return;this._ws()};
 Peer.prototype.destroy=function(){
-  if(this.destroyed)return;this.destroyed=true;clearTimeout(this._hb);
+  if(this.destroyed)return;this.destroyed=true;clearTimeout(this._hb);clearInterval(this._echoT);
   for(var k in this.conns)this.conns[k].close();
   try{this.ws&&this.ws.close()}catch(e){}
 };
@@ -370,7 +382,7 @@ window.Peer=window.Peer||Peer;
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){ // funktion i stället för block: äldre Safari (iOS 15) hanterar inte funktioner i block rätt
-const KVER='2026-12-30i';
+const KVER='2026-12-30j';
   try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{t=(t||'').trim();
     if(/^\d{4}-\d\d-\d\d\w*$/.test(t)&&t!==KVER&&sessionStorage.getItem('kurv-upd')!==t){sessionStorage.setItem('kurv-upd',t);location.reload()}}).catch(()=>{})}catch(e){}
 const PFX='kurvan-spel-';
@@ -851,6 +863,7 @@ function host(){
       conn.on('close',()=>onClose(conn));
       conn.on('error',()=>onClose(conn));
     });
+    peer.on('stale',()=>log('signal-tyst-kopplar-om'));
     peer.on('disconnected',()=>{peerUp=false;$('netstat').textContent='Återansluter…';setTimeout(()=>{try{peer.reconnect()}catch(e){}},1000)});
     peer.on('error',e=>{log('peer-fel',{typ:e.type});
       if(e.type==='browser-incompatible'){$('netstat').textContent='Den här webbläsaren saknar WebRTC och kan inte vara spelplan. Prova en annan webbläsare eller enhet.';return}
