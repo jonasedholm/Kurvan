@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-31b. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-31c. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -119,7 +119,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   </aside>
   <div id="lobby">
     <button class="swap" id="swapHost" style="right:1vw;top:1vw">Byt roll</button>
-    <div id="vertag">version 2026-12-31b</div>
+    <div id="vertag">version 2026-12-31c</div>
     <div>
       <div class="big">Kurv</div>
       <p class="tag">Styr din orm med mobilen. Undvik väggar och allas linjer. Sist kvar vinner rundan.</p>
@@ -371,7 +371,7 @@ DataConn.prototype.diag=function(){if(this.rc2)return this.rc2.diag();
 };
 DataConn.prototype._goRelay=function(hostId,idx){
   var self=this,peer=this.peerObj;if(this.rc2)return;
-  try{this.peerConnection.close()}catch(e){}clearTimeout(this._to);this.st='relä';
+  try{var opc=this.peerConnection;opc.oniceconnectionstatechange=null;opc.onicecandidate=null;opc.ondatachannel=null;opc.close()}catch(e){}clearTimeout(this._to);this.st='relä';
   if(!peer.chub||peer.chub.base!=='kurv1/'+hostId)peer.chub=new RelayHub(hostId,idx,peer.id,function(){});
   var r=this.rc2=new RelayConn(peer.chub,hostId,this.id,true);peer.chub.conns[this.id]=r;
   r.on('open',function(){self.open=true;self.relay=true;self.peerConnection=null;self.emit('open')});
@@ -475,7 +475,7 @@ window.Peer=window.Peer||Peer;
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){ // funktion i stället för block: äldre Safari (iOS 15) hanterar inte funktioner i block rätt
-const KVER='2026-12-31b';
+const KVER='2026-12-31c';
   try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{t=(t||'').trim();
     if(/^\d{4}-\d\d-\d\d\w*$/.test(t)&&t!==KVER&&sessionStorage.getItem('kurv-upd')!==t){sessionStorage.setItem('kurv-upd',t);location.reload()}}).catch(()=>{})}catch(e){}
 const PFX='kurvan-spel-';
