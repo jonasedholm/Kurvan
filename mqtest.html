@@ -1,0 +1,9 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>mqtest</title></head><body style="font:20px monospace;background:#111;color:#fff;padding:20px"><pre id="o"></pre><script>
+var o=document.getElementById('o');function L(s){o.textContent+=s+'\n'}
+var U=['wss://mqtt.eclipseprojects.io:443/mqtt','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt','wss://public.mqtthq.com:8084/mqtt'];
+U.forEach(function(u){var t=Date.now();try{var w=new WebSocket(u,['mqtt']);w.binaryType='arraybuffer';
+ w.onopen=function(){var id='kurvtest'+Math.random().toString(36).slice(2,8),vh=[0,4,77,81,84,84,4,2,0,60],b=[];for(var i=0;i<id.length;i++)b.push(id.charCodeAt(i));var body=vh.concat([0,b.length]).concat(b);w.send(new Uint8Array([0x10,body.length].concat(body)).buffer)};
+ w.onmessage=function(e){var d=new Uint8Array(e.data);L(u+'  SVAR typ '+(d[0]>>4)+' kod '+d[3]+' efter '+(Date.now()-t)+' ms');w.close()};
+ w.onclose=function(e){L(u+'  stängd '+e.code)}}catch(e){L(u+' fel '+e.message)}});
+setTimeout(function(){L('KLART')},8000);
+</script></body></html>
