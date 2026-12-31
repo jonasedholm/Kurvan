@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-31c. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-31d. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -119,7 +119,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   </aside>
   <div id="lobby">
     <button class="swap" id="swapHost" style="right:1vw;top:1vw">Byt roll</button>
-    <div id="vertag">version 2026-12-31c</div>
+    <div id="vertag">version 2026-12-31d</div>
     <div>
       <div class="big">Kurv</div>
       <p class="tag">Styr din orm med mobilen. Undvik väggar och allas linjer. Sist kvar vinner rundan.</p>
@@ -394,7 +394,7 @@ var RELAY_URLS=window.KURV_RELAY_URLS||['wss://broker.emqx.io:8084/mqtt','wss://
 function u8enc(s){if(window.TextEncoder)return new TextEncoder().encode(s);var b=unescape(encodeURIComponent(s)),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
 function u8dec(a){if(window.TextDecoder)return new TextDecoder().decode(a);var s='';for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);try{return decodeURIComponent(escape(s))}catch(e){return s}}
 function Mqtt(idx,onmsg){
-  Emitter.call(this);this.idx=idx;this.onmsg=onmsg;this.subs=[];this.q=[];this.up=false;this.closed=false;this.buf=new Uint8Array(0);this.tries=0;this._go();
+  Emitter.call(this);this.nin=0;this.nout=0;this.cl='';this.idx=idx;this.onmsg=onmsg;this.subs=[];this.q=[];this.up=false;this.closed=false;this.buf=new Uint8Array(0);this.tries=0;this._go();
 }
 Mqtt.prototype=Object.create(Emitter.prototype);
 Mqtt.prototype._go=function(){
@@ -406,7 +406,7 @@ Mqtt.prototype._go=function(){
     self._raw(0x10,vh.concat([cid.length>>8,cid.length&255]),cid);
   };
   ws.onmessage=function(e){var d=new Uint8Array(e.data),n=new Uint8Array(self.buf.length+d.length);n.set(self.buf,0);n.set(d,self.buf.length);self.buf=n;self._parse()};
-  ws.onclose=function(){clearInterval(self._ping);var was=self.up;self.up=false;if(was)self.emit('down');if(!self.closed){self.tries++;setTimeout(function(){self._go()},Math.min(5000,500*self.tries))}};
+  ws.onclose=function(ev){self.cl+=(ev&&ev.code)+' ';clearInterval(self._ping);var was=self.up;self.up=false;if(was)self.emit('down');if(!self.closed){self.tries++;setTimeout(function(){self._go()},Math.min(5000,500*self.tries))}};
   ws.onerror=function(){};
 };
 Mqtt.prototype._raw=function(h,head,body){
@@ -421,10 +421,10 @@ Mqtt.prototype._parse=function(){
     var mul=1,len=0,i=1,c;do{if(i>=b.length)return;c=b[i++];len+=(c&127)*mul;mul*=128}while(c&128);
     if(b.length<i+len)return;
     var t=b[0]>>4,body=b.subarray(i,i+len);this.buf=b.slice(i+len);
-    if(t===2){if(body[1]===0){var self=this;this.up=true;this.tries=0;for(var k=0;k<this.subs.length;k++)this._sub(this.subs[k]);
+    if(t===2){this.ack=body[1];if(body[1]===0){var self=this;this.up=true;this.tries=0;for(var k=0;k<this.subs.length;k++)this._sub(this.subs[k]);
         var q=this.q;this.q=[];for(k=0;k<q.length;k++)this.pub(q[k][0],q[k][1]);
         this._ping=setInterval(function(){self._raw(0xC0,[])},30000);this.emit('up')}}
-    else if(t===3){var tl=(body[0]<<8)|body[1],topic=u8dec(body.subarray(2,2+tl)),qos=(b[0]>>1)&3,off=2+tl+(qos?2:0);
+    else if(t===3){this.nin++;var tl=(body[0]<<8)|body[1],topic=u8dec(body.subarray(2,2+tl)),qos=(b[0]>>1)&3,off=2+tl+(qos?2:0);
       try{this.onmsg(topic,u8dec(body.subarray(off)))}catch(e){setTimeout(function(){throw e})}}
   }
 };
@@ -432,8 +432,9 @@ Mqtt.prototype._sub=function(topic){var tb=u8enc(topic),id=1+Math.floor(Math.ran
 Mqtt.prototype.sub=function(topic){this.subs.push(topic);if(this.up)this._sub(topic)};
 Mqtt.prototype.pub=function(topic,str){
   if(!this.up){this.q.push([topic,str]);if(this.q.length>200)this.q.shift();return}
-  var tb=u8enc(topic);this._raw(0x30,[tb.length>>8,tb.length&255].concat(Array.prototype.slice.call(tb)),u8enc(str));
+  this.nout++;var tb=u8enc(topic);this._raw(0x30,[tb.length>>8,tb.length&255].concat(Array.prototype.slice.call(tb)),u8enc(str));
 };
+Mqtt.prototype.info=function(){return 'mqtt '+(this.up?'uppe':'nere')+(this.ack!==undefined?' ack'+this.ack:'')+' in '+this.nin+' ut '+this.nout+(this.cl?' stängd '+this.cl:'')};
 Mqtt.prototype.close=function(){this.closed=true;clearInterval(this._ping);try{this._raw(0xE0,[]);this.ws.close()}catch(e){}};
 var relayTest=new Promise(function(res){
   // Kan den här webbläsaren skapa en datakanal? (Samsung Tizen 4: nej, "Failed to create channels")
@@ -456,7 +457,7 @@ RelayConn.prototype._in=function(o){this.last=Date.now();
   else if(o.k==='bye')this.close(true);
 };
 RelayConn.prototype.send=function(d){if(this.open)this._out({k:'d',d:d})};
-RelayConn.prototype.diag=function(){return 'relä via '+RELAY_URLS[this.hub.m.idx].replace(/^wss:\/\//,'').replace(/\/.*$/,'')+', server '+(this.hub.m.up?'uppe':'nere')+', steg: '+(this.open?'öppen':'väntar på spelplanen')};
+RelayConn.prototype.diag=function(){return 'relä via '+RELAY_URLS[this.hub.m.idx].replace(/^wss:\/\//,'').replace(/\/.*$/,'')+', '+this.hub.m.info()+', steg: '+(this.open?'öppen':'väntar på spelplanen')};
 RelayConn.prototype.close=function(quiet){if(this.closed)return;if(!quiet)try{this._out({k:'bye'})}catch(e){}this.closed=true;this.open=false;clearInterval(this._ka);clearTimeout(this._to);delete this.hub.conns[this.id];this.emit('close')};
 function RelayHub(hostId,idx,me,onconn){
   var self=this;this.base='kurv1/'+hostId;this.toHost=this.base+'/h';this.me=me;this.conns={};this.onconn=onconn;
@@ -475,7 +476,7 @@ window.Peer=window.Peer||Peer;
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){ // funktion i stället för block: äldre Safari (iOS 15) hanterar inte funktioner i block rätt
-const KVER='2026-12-31c';
+const KVER='2026-12-31d';
   try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{t=(t||'').trim();
     if(/^\d{4}-\d\d-\d\d\w*$/.test(t)&&t!==KVER&&sessionStorage.getItem('kurv-upd')!==t){sessionStorage.setItem('kurv-upd',t);location.reload()}}).catch(()=>{})}catch(e){}
 const PFX='kurvan-spel-';
@@ -959,7 +960,7 @@ function host(){
     });
     peer.on('stale',()=>log('signal-tyst-kopplar-om'));
     if(params.has('diag')&&!startPeer.diagT){startPeer.diagT=setInterval(()=>{try{const st=peer.stat||{in:{}};const a=[];for(const k in st.in)a.push(k+' '+st.in[k]);
-      $('vertag').textContent='version '+VER+' · id '+peer.id+' · server '+(peer.ws?['ansluter','öppen','stänger','stängd'][peer.ws.readyState]:'-')+' · kopplingar '+st.sock+' · mottaget: '+(a.join(', ')||'inget')+(st.err?' · FEL: '+st.err:'')+' · fmt '+window.__kurvFmt}catch(e){$('vertag').textContent='diag-fel '+e.message}},1000)}
+      $('vertag').textContent='version '+VER+' · id '+peer.id+' · server '+(peer.ws?['ansluter','öppen','stänger','stängd'][peer.ws.readyState]:'-')+' · kopplingar '+st.sock+' · mottaget: '+(a.join(', ')||'inget')+(st.err?' · FEL: '+st.err:'')+' · fmt '+window.__kurvFmt+(window.__kurvRelay?' · relä: '+(peer.hub?peer.hub.m.info():'ej startat'):'')}catch(e){$('vertag').textContent='diag-fel '+e.message}},1000)}
     peer.on('disconnected',()=>{peerUp=false;$('netstat').textContent='Återansluter…';setTimeout(()=>{try{peer.reconnect()}catch(e){}},1000)});
     peer.on('error',e=>{log('peer-fel',{typ:e.type});
       if(e.type==='browser-incompatible'){$('netstat').textContent='Den här webbläsaren saknar WebRTC och kan inte vara spelplan. Prova en annan webbläsare eller enhet.';return}
