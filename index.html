@@ -45,7 +45,7 @@ input{font:inherit;font-size:20px}
     var b=document.getElementById('errbox');if(!b||shown>4)return;shown++;
     b.style.display='block';
     var t=document.createElement('div');t.textContent='Fel: '+msg;b.appendChild(t);
-    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-31e. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
+    if(shown===1){var u=document.createElement('div');u.style.opacity='.75';u.style.marginTop='6px';u.textContent='Ta gärna en skärmbild. Tryck här för att stänga. Version 2026-12-31f. Enhet: '+navigator.userAgent;b.appendChild(u);b.onclick=function(){b.style.display='none'}}
   };
   window.addEventListener('error',function(e){
     if(e.target&&e.target!==window){if(e.target.tagName==='SCRIPT')window.kurvanError('Kunde inte ladda '+e.target.src+' (blockerat eller ingen internetanslutning)');return}
@@ -119,7 +119,7 @@ body.padmode,body.padmode #pad{touch-action:none;-webkit-text-size-adjust:100%}
   </aside>
   <div id="lobby">
     <button class="swap" id="swapHost" style="right:1vw;top:1vw">Byt roll</button>
-    <div id="vertag">version 2026-12-31e</div>
+    <div id="vertag">version 2026-12-31f</div>
     <div>
       <div class="big">Kurv</div>
       <p class="tag">Styr din orm med mobilen. Undvik väggar och allas linjer. Sist kvar vinner rundan.</p>
@@ -256,7 +256,7 @@ Peer.prototype._ws=function(){
 Peer.prototype._send=function(o){if(this.ws&&this.ws.readyState===1)this.ws.send(JSON.stringify(o))};
 Peer.prototype._msg=function(m){
   var t=m.type,src=m.src,pl=m.payload||{},c,k;
-  if(t==='OPEN'){this.open=true;var me0=this;relayTest.then(function(){if(relayNeeded&&me0.isHost)me0._relayHub()});this.emit('open',this.id)}
+  if(t==='OPEN'){this.open=true;var me0=this;relayTest.then(function(){if(relayNeeded&&me0.isHost)relayProbe().then(function(){me0._relayHub()})});this.emit('open',this.id)}
   else if(t==='ID-TAKEN'){this.emit('error',{type:'unavailable-id'})}
   else if(t==='INVALID-KEY'){this.emit('error',{type:'invalid-key'})}
   else if(t==='ERROR'){this.emit('error',{type:'server-error'})}
@@ -271,7 +271,7 @@ Peer.prototype._msg=function(m){
       var nid='dc_'+pl.connectionId.slice(4);if(this.conns[nid])return;
       if(relayNeeded){var me=this,rcid=pl.connectionId;this._relayHub();
         // Säg åt mobilen att använda reläet: en kandidat på begärans id (servern godtar kandidater i vanlig form).
-        me._send({type:'CANDIDATE',dst:src,payload:{candidate:{candidate:'candidate:0 1 udp 1 127.0.0.1 9 typ host generation 0',sdpMid:'0',sdpMLineIndex:0},type:'data',connectionId:rcid}});
+        relayProbe().then(function(){me._relayHub();me._send({type:'CANDIDATE',dst:src,payload:{candidate:{candidate:'candidate:0 1 udp 1 127.0.0.1 9 typ host generation 0',sdpMid:'0',sdpMLineIndex:me.hub.m.idx},type:'data',connectionId:rcid}})});
         return}
       c=new DataConn(this,src,nid,true,pl);this.conns[c.id]=c;this.emit('connection',c);c._offer();return}
     if(!pl.sdp)return;
@@ -281,7 +281,7 @@ Peer.prototype._msg=function(m){
     c=new DataConn(this,src,pl.connectionId,false,pl);c.oldClient=true;this.conns[c.id]=c;this.emit('connection',c);c._answer(pl.sdp)}
   else if(t==='ANSWER'){
     c=this.conns[pl.connectionId];if(c)c._remote(pl.sdp)}
-  else if(t==='CANDIDATE'&&/^dcr_/.test(pl.connectionId)){c=this.conns['dc_'+pl.connectionId.slice(4)];if(c&&!c.open)c._goRelay(src,0)}
+  else if(t==='CANDIDATE'&&/^dcr_/.test(pl.connectionId)){c=this.conns['dc_'+pl.connectionId.slice(4)];if(c&&!c.open)c._goRelay(src,Math.max(0,Math.min(RELAY_URLS.length-1,(pl.candidate&&+pl.candidate.sdpMLineIndex)||0)))}
   else if(t==='CANDIDATE'){c=this.conns[pl.connectionId];if(c)c._cand(pl.candidate)}
 };
 Peer.prototype.connect=function(peerId,opts){this.isHost=false;
@@ -372,7 +372,7 @@ DataConn.prototype.diag=function(){if(this.rc2)return this.rc2.diag();
 DataConn.prototype._goRelay=function(hostId,idx){
   var self=this,peer=this.peerObj;if(this.rc2)return;
   try{var opc=this.peerConnection;opc.oniceconnectionstatechange=null;opc.onicecandidate=null;opc.ondatachannel=null;opc.close()}catch(e){}clearTimeout(this._to);this.st='relä';
-  if(!peer.chub||peer.chub.base!=='kurv1/'+hostId)peer.chub=new RelayHub(hostId,idx,peer.id,function(){});
+  if(!peer.chub||peer.chub.base!=='kurv1/'+hostId)peer.chub=new RelayHub(hostId,idx,peer.id,function(){},true);
   var r=this.rc2=new RelayConn(peer.chub,hostId,this.id,true);peer.chub.conns[this.id]=r;
   r.on('open',function(){self.open=true;self.relay=true;self.peerConnection=null;self.emit('open')});
   r.on('data',function(d){self.emit('data',d)});
@@ -387,14 +387,14 @@ DataConn.prototype.close=function(){
   try{this.dc&&this.dc.close()}catch(e){}try{this.peerConnection&&this.peerConnection.close()}catch(e){}try{this.rc2&&this.rc2.close()}catch(e){}
   delete this.peerObj.conns[this.id];this.emit('close');
 };
-Peer.prototype._relayHub=function(){if(!this.hub)this.hub=new RelayHub(this.id,0,null,(function(self){return function(c){self.emit('connection',c)}})(this));return this.hub};
+Peer.prototype._relayHub=function(){if(!this.hub)this.hub=new RelayHub(this.id,relayBest,null,(function(self){return function(c){self.emit('connection',c)}})(this));return this.hub};
 // ---------- Reläläge: för spelplaner vars webbläsare saknar WebRTC-datakanaler (t.ex. Samsung Tizen 4) ----------
 // Styrsignalerna går då via en publik MQTT-server över WebSocket i stället för direkt mellan enheterna.
 var RELAY_URLS=window.KURV_RELAY_URLS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io/mqtt'];
 function u8enc(s){if(window.TextEncoder)return new TextEncoder().encode(s);var b=unescape(encodeURIComponent(s)),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
 function u8dec(a){if(window.TextDecoder)return new TextDecoder().decode(a);var s='';for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);try{return decodeURIComponent(escape(s))}catch(e){return s}}
-function Mqtt(idx,onmsg){
-  Emitter.call(this);this.nin=0;this.nout=0;this.cl='';this.idx=idx;this.onmsg=onmsg;this.subs=[];this.q=[];this.up=false;this.closed=false;this.buf=new Uint8Array(0);this.tries=0;this._go();
+function Mqtt(idx,onmsg,fixed){
+  Emitter.call(this);this.fixed=!!fixed;this.nin=0;this.nout=0;this.cl='';this.idx=idx;this.onmsg=onmsg;this.subs=[];this.q=[];this.up=false;this.closed=false;this.buf=new Uint8Array(0);this.tries=0;this._go();
 }
 Mqtt.prototype=Object.create(Emitter.prototype);
 Mqtt.prototype._go=function(){
@@ -408,7 +408,7 @@ Mqtt.prototype._go=function(){
     self._raw(0x10,vh.concat([cid.length>>8,cid.length&255]),cid);
   };
   ws.onmessage=function(e){var d=new Uint8Array(e.data),n=new Uint8Array(self.buf.length+d.length);n.set(self.buf,0);n.set(d,self.buf.length);self.buf=n;self._parse()};
-  ws.onclose=function(ev){if(self.ws!==ws)return;self.cl+=(ev&&ev.code)+' ';clearInterval(self._ping);clearTimeout(self._wd);var was=self.up;if(!was&&RELAY_URLS.length>1)self.idx=(self.idx+1)%RELAY_URLS.length;self.up=false;if(was)self.emit('down');if(!self.closed){self.tries++;setTimeout(function(){self._go()},Math.min(5000,500*self.tries))}};
+  ws.onclose=function(ev){if(self.ws!==ws)return;self.cl+=(ev&&ev.code)+' ';clearInterval(self._ping);clearTimeout(self._wd);var was=self.up;if(!was&&!self.fixed&&RELAY_URLS.length>1)self.idx=(self.idx+1)%RELAY_URLS.length;self.up=false;if(was)self.emit('down');if(!self.closed){self.tries++;setTimeout(function(){self._go()},Math.min(5000,500*self.tries))}};
   ws.onerror=function(){};
 };
 Mqtt.prototype._raw=function(h,head,body){
@@ -436,7 +436,7 @@ Mqtt.prototype.pub=function(topic,str){
   if(!this.up){this.q.push([topic,str]);if(this.q.length>200)this.q.shift();return}
   this.nout++;var tb=u8enc(topic);this._raw(0x30,[tb.length>>8,tb.length&255].concat(Array.prototype.slice.call(tb)),u8enc(str));
 };
-Mqtt.prototype.info=function(){return 'mqtt '+(this.up?'uppe':'nere')+(this.ack!==undefined?' ack'+this.ack:'')+' in '+this.nin+' ut '+this.nout+(this.cl?' stängd '+this.cl:'')};
+Mqtt.prototype.info=function(){var r=[];for(var k in relayRtt)r.push(RELAY_URLS[k].replace(/^wss:\/\/(broker\.|mqtt\.)?/,'').split(/[.:]/)[0]+' '+relayRtt[k]+'ms');return 'mqtt '+RELAY_URLS[this.idx].replace(/^wss:\/\/(broker\.|mqtt\.)?/,'').split(/[.:]/)[0]+' '+(this.up?'uppe':'nere')+(r.length?' ['+r.join(', ')+']':'')+(this.ack!==undefined?' ack'+this.ack:'')+' in '+this.nin+' ut '+this.nout+(this.cl?' stängd '+this.cl:'')};
 Mqtt.prototype.close=function(){this.closed=true;clearInterval(this._ping);try{this._raw(0xE0,[]);this.ws.close()}catch(e){}};
 var relayTest=new Promise(function(res){
   // Kan den här webbläsaren skapa en datakanal? (Samsung Tizen 4: nej, "Failed to create channels")
@@ -446,14 +446,32 @@ var relayTest=new Promise(function(res){
   }catch(e){res(false)}
   setTimeout(function(){res(true)},4000);
 });
+var relayBest=0,relayRtt={},_probeP=null;
+function relayProbe(){
+  if(_probeP)return _probeP;
+  _probeP=new Promise(function(done){
+    var left=RELAY_URLS.length,best=null,ms=[],fin=false;
+    function end(){if(fin)return;fin=true;for(var k=0;k<ms.length;k++)try{ms[k].close()}catch(e){}if(best!==null)relayBest=best;done()}
+    RELAY_URLS.forEach(function(u,i){
+      var topic='kurv1/probe/'+rid(10),t0=0,n=0,sum=0;
+      var m=new Mqtt(i,function(tp,str){var r=Date.now()-(+str);sum+=r;n++;
+        if(n<3){t0=Date.now();m.pub(topic,String(t0))}else{relayRtt[i]=Math.round(sum/n);if(best===null||relayRtt[i]<relayRtt[best])best=i;if(--left===0)end()}},true);
+      ms.push(m);m.sub(topic);m.on('up',function(){m.pub(topic,String(Date.now()))});
+    });
+    setTimeout(end,6000);
+  });
+  return _probeP;
+}
 var relayNeeded=false;relayTest.then(function(ok){relayNeeded=!ok;window.__kurvRelay=relayNeeded});
 function RelayConn(hub,remote,id,isClient){
   Emitter.call(this);this.hub=hub;this.peer=remote;this.id=id;this.isClient=isClient;this.open=false;this.closed=false;this.relay=true;this.st='relä';this.last=Date.now();
-  var self=this;this._ka=setInterval(function(){if(self.closed)return;if(Date.now()-self.last>7000){self.close(true);return}self._out({k:'ka'})},2000);
+  var self=this;this._ka=setInterval(function(){if(self.closed)return;if(Date.now()-self.last>7000){self.close(true);return}self._out(self.isClient?{k:'ka',t:Date.now(),r:self.rtt||0}:{k:'ka'})},2000);
 }
 RelayConn.prototype=Object.create(Emitter.prototype);
 RelayConn.prototype._out=function(o){o.c=this.id;if(this.isClient){o.f=this.hub.me;this.hub.m.pub(this.hub.toHost,JSON.stringify(o))}else this.hub.m.pub(this.hub.base+'/p/'+this.peer,JSON.stringify(o))};
 RelayConn.prototype._in=function(o){this.last=Date.now();
+  if(o.k==='ka'&&o.t&&!this.isClient){this.rr=o.r;this._out({k:'kb',t:o.t});return}
+  if(o.k==='kb'&&this.isClient){this.rtt=Date.now()-o.t;return}
   if(o.k==='ok'&&this.isClient&&!this.open){this.open=true;clearTimeout(this._to);this.emit('open')}
   else if(o.k==='d'&&this.open)this.emit('data',o.d);
   else if(o.k==='bye')this.close(true);
@@ -461,13 +479,13 @@ RelayConn.prototype._in=function(o){this.last=Date.now();
 RelayConn.prototype.send=function(d){if(this.open)this._out({k:'d',d:d})};
 RelayConn.prototype.diag=function(){return 'relä via '+RELAY_URLS[this.hub.m.idx].replace(/^wss:\/\//,'').replace(/\/.*$/,'')+', '+this.hub.m.info()+', steg: '+(this.open?'öppen':'väntar på spelplanen')};
 RelayConn.prototype.close=function(quiet){if(this.closed)return;if(!quiet)try{this._out({k:'bye'})}catch(e){}this.closed=true;this.open=false;clearInterval(this._ka);clearTimeout(this._to);delete this.hub.conns[this.id];this.emit('close')};
-function RelayHub(hostId,idx,me,onconn){
+function RelayHub(hostId,idx,me,onconn,fixed){
   var self=this;this.base='kurv1/'+hostId;this.toHost=this.base+'/h';this.me=me;this.conns={};this.onconn=onconn;
-  this.m=new Mqtt(idx,function(topic,str){var o;try{o=JSON.parse(str)}catch(e){return}if(!o||!o.c)return;
+  this.m=new Mqtt(idx,(function(){return function(topic,str){var o;try{o=JSON.parse(str)}catch(e){return}if(!o||!o.c)return;
     var c=self.conns[o.c];
     if(!c&&!me&&o.k==='hi'&&o.f){c=new RelayConn(self,String(o.f).slice(0,40),o.c,false);self.conns[o.c]=c;c.open=true;self.onconn(c);c.emit('open');c._out({k:'ok'});return}
     if(c&&!me&&o.k==='hi'){c._out({k:'ok'});c.last=Date.now();return}
-    if(c)c._in(o)});
+    if(c)c._in(o)}})(),fixed);
   this.m.sub(me?this.base+'/p/'+me:this.toHost);
   // när sidan stängs eller laddas om: säg hej då direkt så att andra sidan inte behöver vänta
   try{window.addEventListener('pagehide',function(){for(var k in self.conns)try{self.conns[k].close()}catch(e){}})}catch(e){}
@@ -478,7 +496,7 @@ window.Peer=window.Peer||Peer;
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){ // funktion i stället för block: äldre Safari (iOS 15) hanterar inte funktioner i block rätt
-const KVER='2026-12-31e';
+const KVER='2026-12-31f';
   try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{t=(t||'').trim();
     if(/^\d{4}-\d\d-\d\d\w*$/.test(t)&&t!==KVER&&sessionStorage.getItem('kurv-upd')!==t){sessionStorage.setItem('kurv-upd',t);location.reload()}}).catch(()=>{})}catch(e){}
 const PFX='kurvan-spel-';
@@ -962,7 +980,7 @@ function host(){
     });
     peer.on('stale',()=>log('signal-tyst-kopplar-om'));
     if(params.has('diag')&&!startPeer.diagT){startPeer.diagT=setInterval(()=>{try{const st=peer.stat||{in:{}};const a=[];for(const k in st.in)a.push(k+' '+st.in[k]);
-      $('vertag').textContent='version '+VER+' · id '+peer.id+' · server '+(peer.ws?['ansluter','öppen','stänger','stängd'][peer.ws.readyState]:'-')+' · kopplingar '+st.sock+' · mottaget: '+(a.join(', ')||'inget')+(st.err?' · FEL: '+st.err:'')+' · fmt '+window.__kurvFmt+(window.__kurvRelay?' · relä: '+(peer.hub?peer.hub.m.info():'ej startat'):'')}catch(e){$('vertag').textContent='diag-fel '+e.message}},1000)}
+      $('vertag').textContent='version '+VER+' · id '+peer.id+' · server '+(peer.ws?['ansluter','öppen','stänger','stängd'][peer.ws.readyState]:'-')+' · kopplingar '+st.sock+' · mottaget: '+(a.join(', ')||'inget')+(st.err?' · FEL: '+st.err:'')+' · fmt '+window.__kurvFmt+(window.__kurvRelay?' · relä: '+(peer.hub?peer.hub.m.info()+(function(h){var a=[];for(var k in h.conns)if(h.conns[k].rr)a.push(h.conns[k].rr);return a.length?' · mobil↔TV '+a.join('/')+' ms':''})(peer.hub):'ej startat'):'')}catch(e){$('vertag').textContent='diag-fel '+e.message}},1000)}
     peer.on('disconnected',()=>{peerUp=false;$('netstat').textContent='Återansluter…';setTimeout(()=>{try{peer.reconnect()}catch(e){}},1000)});
     peer.on('error',e=>{log('peer-fel',{typ:e.type});
       if(e.type==='browser-incompatible'){$('netstat').textContent='Den här webbläsaren saknar WebRTC och kan inte vara spelplan. Prova en annan webbläsare eller enhet.';return}
